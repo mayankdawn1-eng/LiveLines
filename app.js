@@ -498,6 +498,7 @@ async function recognize(blob,gen,sampleAt=Date.now()){
   let headers={};
   if(byok.provider==='audd'&&byok.auddToken)headers['x-audd-token']=byok.auddToken;
   else if(byok.provider==='acr'&&byok.acrHost&&byok.acrKey&&byok.acrSecret){headers['x-acr-host']=byok.acrHost;headers['x-acr-key']=byok.acrKey;headers['x-acr-secret']=byok.acrSecret}
+  else if(byok.llmProvider==='Gemini'&&byok.llmKey)headers['x-gemini-key']=byok.llmKey;
   if(artists.length)headers['x-preferred-artists']=artists.slice(0,12).join(',');
   let body=blob&&typeof blob.arrayBuffer==='function'?await blob.arrayBuffer():blob;
   let r=await fetch(api('/api/recognize'),{method:'POST',headers,body}),data=await r.json();
@@ -563,6 +564,17 @@ async function loadArtwork(t){
   }
  }catch{}
 }
+async function predictSetlistFor(artist){
+ if(!artist)return 0;
+ let headers={'content-type':'application/json'};
+ if(byok.llmProvider==='Gemini'&&byok.llmKey)headers['x-gemini-key']=byok.llmKey;
+ let r=await fetch(api('/api/predict-setlist'),{method:'POST',headers,body:JSON.stringify({artist})});
+ let d=await r.json();
+ if(!r.ok)throw Error(d.error||'Could not predict setlist.');
+ let added=0;
+ for(let title of (d.songs||[])){if(title&&!setlist.some(s=>key(s)===key({title,artist}))){addToSetlist({title,artist});added++}}
+ return added;
+}
 function artistsPage(){
  let addSongPanel=addSongOpen?'<div class="inline-panel"><label class="field">Song title<input id="packTitle" maxlength="150"></label><label class="field">Artist<input id="packArtist" maxlength="150"></label><button class="soft" id="fetchPackLyrics">Fetch synced lyrics online</button><label class="field">Timed lyrics you can use<textarea id="packLines" placeholder="[00:12] Your lyric line"></textarea></label><p class="inline-error" id="addSongErr" role="alert"></p><div class="pack-actions"><button class="primary" id="savePackBtn">Save song</button><button class="soft" id="cancelAddPack">Cancel</button></div></div>':'';
  let importAudioPanel=importAudioOpen?'<div class="inline-panel"><label class="field">Song title<input id="refTitle" maxlength="150"></label><label class="field">Artist<input id="refArtist" maxlength="150"></label><label class="field">Audio file<input id="refFile" type="file" accept="audio/*"></label><label class="field">Timed lyrics you can use<textarea id="refLines" placeholder="[00:12] Your lyric line"></textarea></label><p class="status-note" id="importStatus">Choose a file between 5 seconds and 20 minutes.</p><div class="pack-actions"><button class="primary" id="importAudioSubmit">Import reference</button><button class="soft" id="cancelImportAudio">Cancel</button></div></div>':'';
@@ -570,7 +582,7 @@ function artistsPage(){
  addSongPanel+'<p class="inline-error" id="packErr" role="alert"></p>'+
  (packs.length?'<div class="list">'+packs.map((t,i)=>'<div class="list-item"><img src="'+esc(safeArtUrl(t.art))+'" alt=""><div class="grow"><h3>'+esc(t.title)+'</h3><p>'+esc(t.artist)+' · '+(lyrics[key(t)]?.length||0)+' lyric lines</p></div><button class="soft" data-openpack="'+i+'">Open</button><button class="soft" data-setlistpack="'+i+'">+ Setlist</button><button class="soft" data-deletepack="'+i+'">Remove</button></div>').join('')+'</div>':'<section class="glass empty"><div class="session-icon">'+icon('music')+'</div><h2>No songs saved</h2><p>Add a song and authorized timed lyrics to use them offline. Recognition of new audio still needs a connection.</p></section>')+
  '<div class="spacer"></div><section class="glass form-panel"><div class="setlist-panel-head"><h2 class="section-title">Concert setlist</h2>'+(setlist.length?'<div class="setlist-nav"><button class="primary" id="playSetlist">'+icon('play')+' Open in Live Room</button><button class="soft" id="clearSetlist">Clear</button></div>':'')+'</div>'+(setlist.length?setlist.map((s,i)=>'<div class="artist-entry"><span>'+(i+1)+'. '+esc(s.title)+' · '+esc(s.artist)+'</span><div class="setlist-nav"><button class="soft sync-btn" data-moveup="'+i+'"'+(i===0?' disabled':'')+' aria-label="Move up">↑</button><button class="soft sync-btn" data-movedown="'+i+'"'+(i===setlist.length-1?' disabled':'')+' aria-label="Move down">↓</button><button class="soft" data-removeset="'+i+'">Remove</button></div></div>').join(''):'<p>Arrange expected concert songs from your saved songs or audio references for one-tap switching in Live Room.</p>')+'</section>'+
- '<div class="spacer"></div><section class="glass form-panel"><h2 class="section-title">Preferred artists</h2><p class="status-note">Saved artists are prioritized during song recognition to reduce wrong matches.</p>'+(artists.length?artists.map((a,i)=>'<div class="artist-entry"><span>'+esc(a)+'</span><button class="soft" data-removeartist="'+i+'">Remove</button></div>').join(''):'<p>Save artists you follow or tap a popular artist below.</p>')+'<form class="inline-form" id="addArtistForm"><input id="artistName" maxlength="100" placeholder="Type artist name for suggestions…"><button class="soft" type="submit">Add artist</button></form><div class="artist-chips" id="artistSuggestions"></div><div class="artist-chips" id="popularArtists">'+POPULAR_ARTISTS.filter(p=>!artists.some(a=>String(a).toLowerCase()===p.toLowerCase())).map(p=>'<button type="button" class="setlist-chip" data-popartist="'+esc(p)+'">+ '+esc(p)+'</button>').join('')+'</div></section>';
+ '<div class="spacer"></div><section class="glass form-panel"><h2 class="section-title">Preferred artists</h2><p class="status-note">Saved artists are prioritized during song recognition to reduce wrong matches.</p>'+(artists.length?artists.map((a,i)=>'<div class="artist-entry"><span>'+esc(a)+'</span><div class="setlist-nav">'+(hasLlm()?'<button class="soft" data-predictartist="'+i+'">Predict setlist</button>':'')+'<button class="soft" data-removeartist="'+i+'">Remove</button></div></div>').join(''):'<p>Save artists you follow or tap a popular artist below.</p>')+'<form class="inline-form" id="addArtistForm"><input id="artistName" maxlength="100" placeholder="Type artist name for suggestions…"><button class="soft" type="submit">Add artist</button></form><div class="artist-chips" id="artistSuggestions"></div><div class="artist-chips" id="popularArtists">'+POPULAR_ARTISTS.filter(p=>!artists.some(a=>String(a).toLowerCase()===p.toLowerCase())).map(p=>'<button type="button" class="setlist-chip" data-popartist="'+esc(p)+'">+ '+esc(p)+'</button>').join('')+'</div></section>';
  $('content').insertAdjacentHTML('beforeend','<div class="spacer"></div><section class="glass form-panel"><h2 class="section-title">Audio references</h2><p>Import a song file you own for on-device recognition. Audio stays on this device during analysis. Only its fingerprints and details are saved.</p><button class="primary" id="importAudio">'+(importAudioOpen?'Hide importer':'Import audio reference')+'</button>'+importAudioPanel+localRefs.map((r,i)=>'<div class="artist-entry"><span>'+esc(r.title)+' · '+esc(r.artist)+'</span><div class="setlist-nav"><button class="soft" data-openref="'+i+'">Open</button><button class="soft" data-setlistref="'+i+'">+ Setlist</button><button class="soft" data-removeref="'+i+'">Remove</button></div></div>').join('')+'</section>');
  $('importAudio').onclick=()=>{importAudioOpen=!importAudioOpen;artistsPage()};
  if($('cancelImportAudio'))$('cancelImportAudio').onclick=()=>{importAudioOpen=false;artistsPage()};
@@ -625,6 +637,7 @@ function artistsPage(){
    }catch{}
   },250);
  };
+ document.querySelectorAll('[data-predictartist]').forEach(b=>b.onclick=async()=>{let a=artists[+b.dataset.predictartist];if(!a)return;b.disabled=true;b.textContent='Predicting…';try{await predictSetlistFor(a);render()}catch(e){b.disabled=false;b.textContent='Predict setlist';if($('packErr'))$('packErr').textContent=e.message}});
  document.querySelectorAll('[data-removeartist]').forEach(b=>bindConfirm(b,'Remove',()=>{artists.splice(+b.dataset.removeartist,1);save('artists',artists);render()}));
  document.querySelectorAll('[data-openpack]').forEach(b=>b.onclick=()=>{setlistIndex=-1;track={...packs[+b.dataset.openpack],saved:true};elapsed=0;lastTick=Date.now();playing=false;if((!track.art||track.art==='/cover.svg')&&navigator.onLine)loadArtwork(track);go('live')});
  document.querySelectorAll('[data-setlistpack]').forEach(b=>b.onclick=()=>{let t=packs[+b.dataset.setlistpack];if(!t)return;addToSetlist({...t,lines:lyrics[key(t)]||[]});render()});

@@ -39,3 +39,18 @@ test('server handles CORS preflight and honors BYOK x-gemini-key over server Ope
   assert.match(d.error||'',/Gemini/);
  }finally{child.kill()}
 });
+test('server serves icon.svg and exposes Gemini recognition fallback & predict-setlist',async()=>{
+ let port=await freePort(),env={...process.env,PORT:String(port),HOST:'127.0.0.1',GEMINI_API_KEY:'gm-test'};delete env.ACR_HOST;delete env.ACR_ACCESS_KEY;delete env.ACR_ACCESS_SECRET;delete env.AUDD_API_TOKEN;delete env.OPENROUTER_API_KEY;
+ let child=spawn(process.execPath,[path.join(__dirname,'../server.mjs')],{env,stdio:['ignore','pipe','pipe']});
+ try{
+  await new Promise((resolve,reject)=>{let timer=setTimeout(()=>reject(Error('Server did not start')),5000);child.stdout.once('data',()=>{clearTimeout(timer);resolve()});child.once('error',reject);child.once('exit',c=>{clearTimeout(timer);reject(Error('Server exited '+c))})});
+  let base='http://127.0.0.1:'+port;
+  assert.equal((await fetch(base+'/icon.svg')).status,200);
+  assert.deepEqual(await (await fetch(base+'/api/status')).json(),{recognition:true,llm:true,llmProvider:'Gemini'});
+  let wavHdr=Buffer.alloc(48);wavHdr.write('RIFF',0);wavHdr.write('WAVE',8);
+  let rec=await fetch(base+'/api/recognize',{method:'POST',body:wavHdr});
+  assert.equal(rec.status,502);
+  let predBad=await fetch(base+'/api/predict-setlist',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});
+  assert.equal(predBad.status,400);
+ }finally{child.kill()}
+});

@@ -6,7 +6,7 @@ import {createHmac} from 'node:crypto';
 const root=path.dirname(fileURLToPath(import.meta.url));
 const {ACR_HOST,ACR_ACCESS_KEY,ACR_ACCESS_SECRET,GEMINI_API_KEY,OPENROUTER_API_KEY,ALLOWED_ORIGINS}=process.env;
 const acrHostValid=!ACR_HOST||/^[a-z0-9.-]+$/i.test(ACR_HOST);
-const configured=Boolean((ACR_HOST&&acrHostValid&&ACR_ACCESS_KEY&&ACR_ACCESS_SECRET)||process.env.AUDD_API_TOKEN);
+const configured=Boolean((ACR_HOST&&acrHostValid&&ACR_ACCESS_KEY&&ACR_ACCESS_SECRET)||process.env.AUDD_API_TOKEN||GEMINI_API_KEY);
 const allowedOrigins=new Set((ALLOWED_ORIGINS||'').split(',').map(s=>s.trim()).filter(Boolean));
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json'};
 const secHeaders={'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Permissions-Policy':'microphone=(self), geolocation=(), camera=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://*.mzstatic.com data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"};
@@ -30,13 +30,13 @@ function corsHeaders(req){
  if(!origin||!sameOriginOk(req))return {};
  return {'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type, x-audd-token, x-acr-host, x-acr-key, x-acr-secret, x-gemini-key, x-openrouter-key, x-preferred-artists','Vary':'Origin'};
 }
-function json(res,code,obj,req){res.writeHead(code,{'Content-Type':'application/json',...secHeaders,...(req?corsHeaders(req):{})});res.end(JSON.stringify(obj))}
+function json(res,code,obj,req){let hdrs={'Content-Type':'application/json',...secHeaders,...(req?corsHeaders(req):{})};if(req&&req.method==='POST'&&!req.readableEnded){req.resume();hdrs.Connection='close'}res.writeHead(code,hdrs);res.end(JSON.stringify(obj))}
 http.createServer(async(req,res)=>{
  let url;try{url=new URL(req.url,'http://localhost')}catch{return json(res,400,{error:'Invalid request URL'},req)}
  if(req.method==='OPTIONS'){if(!sameOriginOk(req))return json(res,403,{error:'Forbidden origin'},req);res.writeHead(204,{...secHeaders,...corsHeaders(req)});return res.end()}
  if(req.method==='POST'&&!sameOriginOk(req))return json(res,403,{error:'Forbidden origin'},req);
  if(url.pathname==='/api/artwork'&&req.method==='GET'){
-  if(rateLimited(req,'art',60))return json(res,429,{error:'Too many requests'});
+  if(rateLimited(req,'art',60))return json(res,429,{error:'Too many requests'},req);
   try{
    const term=cleanText(url.searchParams.get('q'),180);
    if(!term)return json(res,400,{error:'Missing track'});
@@ -46,7 +46,7 @@ http.createServer(async(req,res)=>{
   }catch{return json(res,200,{art:null})}
  }
  if(url.pathname==='/api/lyrics'&&req.method==='GET'){
-  if(rateLimited(req,'lyrics',60))return json(res,429,{error:'Too many requests'});
+  if(rateLimited(req,'lyrics',60))return json(res,429,{error:'Too many requests'},req);
   try{
    const title=cleanText(url.searchParams.get('title'),150);
    const artist=cleanText(url.searchParams.get('artist'),150);
@@ -85,7 +85,7 @@ http.createServer(async(req,res)=>{
   const sysPrompt='Write a concise two-sentence caption describing the supplied setlist in order. Use only the song titles and artists provided. Do not claim a performance happened, describe the audience, or invent a venue, date, mood or musical details.';
   const userData=JSON.stringify(tracks);
   if(orKey){
-   try{
+  try{
     const response=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{authorization:'Bearer '+orKey,'content-type':'application/json'},body:JSON.stringify({model:'openrouter/free',messages:[{role:'system',content:sysPrompt},{role:'user',content:userData}],max_tokens:300}),signal:AbortSignal.timeout(30000)});
     if(!response.ok)return json(res,502,{error:'OpenRouter could not generate a summary. Check free-tier limits.'});
     const result=await response.json(),summary=result.choices?.[0]?.message?.content?.trim().slice(0,1200);
@@ -103,21 +103,44 @@ http.createServer(async(req,res)=>{
    return summary?json(res,200,{summary}):json(res,502,{error:'Gemini returned no summary.'});
   }catch{return json(res,502,{error:'Gemini is unavailable right now.'})}
  }
+ if(url.pathname==='/api/predict-setlist'&&req.method==='POST'){
+  if(rateLimited(req,'predict',15))return json(res,429,{error:'Too many requests'},req);
+  const gmKey=cleanText(req.headers['x-gemini-key'],200)||GEMINI_API_KEY;
+  if(!gmKey)return json(res,503,{error:'Gemini API key is not connected.'},req);
+  let chunks=[],size=0;for await(const chunk of req){size+=chunk.length;if(size>8000)return json(res,413,{error:'Request too large'},req);chunks.push(chunk)}
+  let data;try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'))}catch{return json(res,400,{error:'Invalid request'},req)}
+  const artist=cleanText(data?.artist,120);
+  if(!artist)return json(res,400,{error:'Artist name is required.'},req);
+  try{
+   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
+    method:'POST',headers:{'x-goog-api-key':gmKey,'content-type':'application/json'},
+    body:JSON.stringify({contents:[{parts:[{text:'Return a JSON array of 10 popular live concert song titles by '+artist+'. Only output a JSON array of strings.'}]}],generationConfig:{responseMimeType:'application/json',maxOutputTokens:300}}),
+    signal:AbortSignal.timeout(20000)
+   });
+   if(!response.ok)return json(res,502,{error:'Gemini could not predict setlist.'},req);
+   const result=await response.json(),raw=result.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim();
+   let songs=JSON.parse(raw);
+   if(!Array.isArray(songs))songs=[];
+   songs=songs.map(s=>cleanText(s,150)).filter(Boolean).slice(0,15);
+   return json(res,200,{songs},req);
+  }catch{return json(res,502,{error:'Gemini is unavailable right now.'},req)}
+ }
  if(url.pathname==='/api/recognize'&&req.method==='POST'){
-  if(rateLimited(req,'recognize',20))return json(res,429,{error:'Too many requests'});
+  if(rateLimited(req,'recognize',20))return json(res,429,{error:'Too many requests'},req);
   const auddToken=cleanText(req.headers['x-audd-token'],200)||process.env.AUDD_API_TOKEN||'';
   const reqHost=cleanText(req.headers['x-acr-host'],120);
-  if(reqHost&&!/^[a-z0-9.-]+$/i.test(reqHost))return json(res,400,{error:'Invalid ACRCloud host'});
+  if(reqHost&&!/^[a-z0-9.-]+$/i.test(reqHost))return json(res,400,{error:'Invalid ACRCloud host'},req);
   const acrHost=reqHost||ACR_HOST,acrKey=cleanText(req.headers['x-acr-key'],200)||ACR_ACCESS_KEY,acrSecret=cleanText(req.headers['x-acr-secret'],200)||ACR_ACCESS_SECRET;
   const hasAcr=Boolean(acrHost&&/^[a-z0-9.-]+$/i.test(acrHost)&&acrKey&&acrSecret);
-  if(!hasAcr&&!auddToken)return json(res,503,{error:'Recognition is not connected yet.'});
+  const gmKey=cleanText(req.headers['x-gemini-key'],200)||GEMINI_API_KEY;
+  if(!hasAcr&&!auddToken&&!gmKey)return json(res,503,{error:'Recognition is not connected yet.'},req);
   if(Number(req.headers['content-length'])>2000000)return json(res,413,{error:'Sample too large'});
   let chunks=[],size=0;
   for await(const chunk of req){size+=chunk.length;if(size>2000000)return json(res,413,{error:'Sample too large'});chunks.push(chunk)}
   const audio=Buffer.concat(chunks);
   if(audio.length<44||audio.toString('ascii',0,4)!=='RIFF'||audio.toString('ascii',8,12)!=='WAVE')return json(res,400,{error:'Invalid WAV audio sample'});
   if(auddToken&&!reqHost){
-   try{
+  try{
     const form=new FormData();
     form.append('api_token',auddToken);
     form.append('file',new Blob([audio],{type:'audio/wav'}),'sample.wav');
@@ -127,6 +150,21 @@ http.createServer(async(req,res)=>{
     const m=data.result;
     return json(res,200,{match:m?{title:m.title,artist:m.artist||'Unknown artist',album:m.album||'',score:95,position:null,external:{}}:null});
    }catch{return json(res,502,{error:'AudD recognition service is unavailable.'})}
+  }
+  if(!hasAcr&&!auddToken&&gmKey){
+   try{
+    const prefHint=cleanText(req.headers['x-preferred-artists'],300);
+    const prompt='Identify the song in this short audio clip'+(prefHint?' (preferred artists: '+prefHint+')':'')+'. Return JSON {"title":string|null,"artist":string|null,"album":string|null,"confidence":number} with confidence 0-100. If unsure or silent, set title to null.';
+    const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
+     method:'POST',headers:{'x-goog-api-key':gmKey,'content-type':'application/json'},
+     body:JSON.stringify({contents:[{parts:[{text:prompt},{inlineData:{mimeType:'audio/wav',data:audio.toString('base64')}}]}],generationConfig:{responseMimeType:'application/json',maxOutputTokens:200}}),
+     signal:AbortSignal.timeout(20000)
+    });
+    if(!response.ok)return json(res,502,{error:'Gemini audio recognition failed.'},req);
+    const result=await response.json(),raw=result.candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('').trim();
+    const m=JSON.parse(raw);
+    return json(res,200,{match:m?.title?{title:cleanText(m.title,150),artist:cleanText(m.artist||'Unknown artist',150),album:cleanText(m.album||'',150),score:Number.isFinite(Number(m.confidence))?Number(m.confidence):85,position:null,external:{}}:null},req);
+   }catch{return json(res,502,{error:'Gemini recognition is unavailable.'},req)}
   }
   try{
    const timestamp=Math.floor(Date.now()/1000).toString();
@@ -145,7 +183,7 @@ http.createServer(async(req,res)=>{
   }catch{return json(res,502,{error:'Recognition service is unavailable.'})}
  }
  if(req.method!=='GET')return json(res,405,{error:'Method not allowed'});
- const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/fingerprint.js':'fingerprint.js','/fingerprint-worker.js':'fingerprint-worker.js','/local-catalog.js':'local-catalog.js','/style.css':'style.css','/cover.svg':'cover.svg','/favicon.ico':'cover.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
+ const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/fingerprint.js':'fingerprint.js','/fingerprint-worker.js':'fingerprint-worker.js','/local-catalog.js':'local-catalog.js','/style.css':'style.css','/cover.svg':'cover.svg','/icon.svg':'icon.svg','/favicon.ico':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
  const file=files[url.pathname];if(!file)return json(res,404,{error:'Not found'});
  try{res.writeHead(200,{'Content-Type':types[path.extname(file)]||'text/plain',...secHeaders});res.end(await readFile(path.join(root,file)))}catch{json(res,404,{error:'Not found'})}
 }).listen(Number(process.env.PORT||8765),process.env.HOST||'127.0.0.1',()=>console.log('LiveLines running at http://localhost:'+(process.env.PORT||8765)));

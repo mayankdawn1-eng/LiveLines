@@ -256,3 +256,8 @@ test('formatSetlistText creates numbered Title - Artist lines for 1-tap copy',()
  const a=app();
  assert.equal(a.run("formatSetlistText({tracks:[{title:'Yellow',artist:'Coldplay'},{title:'Viva La Vida',artist:'Coldplay'}]})"),'1. Yellow — Coldplay\n2. Viva La Vida — Coldplay');
 });
+test('predictSetlistFor populates setlist from /api/predict-setlist',async()=>{
+ const a=app(async url=>url.includes('/api/predict-setlist')?{ok:true,json:async()=>({songs:['Yellow','Fix You']})}:{ok:true,json:async()=>({art:null,synced:null})});
+ await a.run("predictSetlistFor('Coldplay')");
+ assert.deepEqual(plain(a.run('setlist.map(s=>s.title)')),['Yellow','Fix You']);
+});

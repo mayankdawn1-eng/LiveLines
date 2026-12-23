@@ -1,36 +1,82 @@
-# LiveLines
+<p align="center">
+  <img src="icon.svg" width="84" height="84" alt="LiveLines logo" />
+</p>
 
-A concert companion with a live lyric view, on-device audio reference matching, artist library, ordered concert recaps and streaming links.
+<h1 align="center">LiveLines</h1>
 
-## Start
+<p align="center">
+  <strong>Zero-click, dark OLED concert companion</strong> — continuous song recognition, Apple Music–style auto-scrolling lyrics, live tempo resync, offline setlists, and shareable concert recaps.
+</p>
 
-Run `node server.mjs` with Node.js 20 or later from this folder. Open http://localhost:8765. Microphone access requires permission and a secure browser context such as localhost or HTTPS.
+<p align="center">
+  <img src="https://img.shields.io/badge/Node.js-20%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js 20+" />
+  <img src="https://img.shields.io/badge/Capacitor-iOS%20%26%20Android-119EFF?style=flat-square&logo=capacitor&logoColor=white" alt="Capacitor iOS & Android" />
+  <img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT License" />
+  <img src="https://img.shields.io/badge/Tests-40%20passing-brightgreen?style=flat-square" alt="40 tests passing" />
+</p>
 
-## Recognize your songs locally
+---
 
-1. Open Artist library and choose Import audio reference.
-2. Select an audio file you have permission to use, enter its title and artist, and optionally add timed lyrics using `[mm:ss] Line text`.
-3. Start listening in Live Room and grant microphone access. The app compares short microphone excerpts with the fingerprints saved on this device. Two consecutive matches are required before a song switch.
-4. Start a concert session to collect identified songs in order. Finish it to save the recap.
+## Features
 
-Imported audio is analyzed locally. Only fingerprints, song details and supplied lyrics are saved. This works offline after the app has been loaded and cached. Recognition is limited to imported reference recordings. Live arrangements, crowd noise, covers and recordings that differ from the reference can prevent a match. Studio lyric timing may drift during performances.
+- **Zero-Click Live Room & Concert Mode:** Auto-listens on open (when mic permission is granted) and switches into a **True-Black OLED full-screen Concert Mode** (`F` / `Esc`) with auto-fading controls and album-art glow.
+- **Continuous Lyric Sync & Live Resync:** Auto-fetches synced lyrics from LRCLIB, auto-scrolls smoothly, compensates for recognition latency, and lets you nudge timing (`±0.5s` / `±1s`) or tap any lyric line to snap back in sync when a band changes tempo.
+- **On-Device Audio Fingerprinting (Offline):** Import any song file in **Artist Library**—audio is fingerprinted locally in a Web Worker (`fingerprint-worker.js`) and stored in IndexedDB with zero cloud dependency.
+- **Preferred Artists & Setlist Mode:** Save favorite artists (with live autocomplete & popular picks) to prioritize recognition accuracy, build offline concert setlists with automatic Wi-Fi pre-caching, and step through tracks with swipes or arrow keys.
+- **Bring Your Own Key (BYOK):** Paste your own free-tier **AudD**, **ACRCloud**, **Gemini**, or **OpenRouter** key in **Settings** (stored locally on your device) or set them via `.env` on your server.
+- **Concert Recaps & PNG Share Cards:** Automatically logs identified songs in order, lets you edit/reorder tracks, copy formatted setlists in 1 tap, generate AI recap summaries, and export PNG share cards.
 
-## Optional catalog recognition
+---
 
-For a broader catalog, configure an ACRCloud identification project and set `ACR_HOST`, `ACR_ACCESS_KEY` and `ACR_ACCESS_SECRET` in the server environment before starting the server. The host should omit the URL scheme. No credentials are included. Unmatched microphone excerpts may be sent to the configured server while listening. Service availability and costs depend on the provider and plan.
+## Quick Start (Local)
 
-## AI recaps
+Requires **Node.js 20+** (zero npm dependencies for the web app and server):
 
-The server supports OpenRouter's `openrouter/free` for optional recap captions. Set `OPENROUTER_API_KEY` in the server environment. If it is absent, the server can use Gemini Flash-Lite with `GEMINI_API_KEY`. Keys stay on the server and are excluded from this source archive. After saving a concert, choose Write AI recap to send the song titles and artists to the selected provider. This does not identify songs or retrieve lyrics. Free-tier availability and quotas depend on the provider.
+```bash
+git clone https://github.com/<your-username>/LiveLines.git
+cd LiveLines
+node server.mjs
+```
 
-## Mobile source
+Open **http://localhost:8765**.
 
-The `mobile/` folder contains Capacitor source projects for iOS and Android. Run `npm install` and `npm run sync` in that folder. Open the iOS project with Xcode or Android project with Android Studio to build for a device. No signed IPA or APK is included. Native microphone and locked-screen behavior have not been verified on a device. Reliable background listening requires additional native implementation and platform permissions.
+*(Optional)* Copy `.env.example` to `.env` and export any keys you want preloaded on the server:
 
-For cloud recognition on a phone, host the recognition server over HTTPS and enter its address in Settings. A phone cannot reach the Mac through the phone's own localhost address.
+```bash
+cp .env.example .env
+```
 
-## Checks and design
+---
 
-Run `node --test tests/*.test.cjs` for automated checks. These include local fingerprint matching with noisy synthetic excerpts, lyric timing, session behavior and server responses. Browser import was also checked with a synthetic audio file.
+## Mobile & Phone Install ($0)
 
-The editable design is [LiveLines — Concert Companion](https://www.figma.com/design/VVnzsT5otN9tRubiq26023/LiveLines-%E2%80%94-Concert-Companion). Use only lyrics and artwork you have permission to use.
+### iPhone (Safari PWA — No $99 Developer Fee)
+1. Deploy `node server.mjs` over **HTTPS** (e.g., Render, Railway, or Fly.io).
+2. Open your `https://...` URL in **Safari on iPhone**.
+3. Tap **Share → Add to Home Screen** — launches full-screen, supports mic capture & offline caching, and never expires.
+
+### Android APK (Cloud Build or Local)
+- **GitHub Actions:** Pushing to `main` automatically runs [android-apk.yml](.github/workflows/android-apk.yml) and produces a downloadable `LiveLines-debug-apk` artifact.
+- **Local Android Studio:**
+  ```bash
+  cd mobile
+  npm install && npm run sync && npm run android
+  ```
+
+---
+
+## Tests
+
+```bash
+node --test tests/*.test.cjs
+```
+
+Runs 40 automated tests covering timed lyric parsing, continuous sync & deadband/EMA smoothing, BYOK headers, local audio fingerprinting, server security/CORS, and service worker caching.
+
+---
+
+## Privacy & Licensing
+
+- All saved songs, lyrics, setlists, recaps, API keys, and audio fingerprints stay on your device (`localStorage` / `IndexedDB`).
+- Optional online lookups use iTunes Search (artwork/artists), LRCLIB (synced lyrics), and whichever recognition/LLM provider you configure.
+- Licensed under the [MIT License](LICENSE).
