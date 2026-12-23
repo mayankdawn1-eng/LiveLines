@@ -437,7 +437,13 @@ async function startListening(){
  if(!navigator.mediaDevices?.getUserMedia){stageNote='Microphone needs localhost or HTTPS.';if(page==='live')render();return}
  starting=true;stageNote='';
  try{
- stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  try{
+   stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  }catch(err){
+   if(err&&(err.name==='OverconstrainedError'||err.name==='ConstraintNotSatisfiedError'||err.name==='NotReadableError')){
+    stream=await navigator.mediaDevices.getUserMedia({audio:true});
+   }else throw err;
+  }
  prefs.consented=true;save('prefs',prefs);ctx=new AudioContext();await ctx.resume();let source=ctx.createMediaStreamSource(stream);
  // Capture short samples for recognition while keeping microphone audio out of speakers.
  let proc=ctx.createScriptProcessor(4096,1,1), silent=ctx.createGain();silent.gain.value=0;source.connect(proc);proc.connect(silent);silent.connect(ctx.destination);
@@ -445,7 +451,7 @@ async function startListening(){
  syncWakeLock();
  proc.onaudioprocess=e=>{if(!listening||generation!==current)return;let input=e.inputBuffer.getChannelData(0),sum=0;for(let v of input)sum+=v*v;let rms=Math.min(100,Math.sqrt(sum/input.length)*500);let meter=$('inputLevel');if(meter)meter.style.width=rms+'%';let bars=$('micBars');if(bars)bars.dataset.level=rms>25?'3':rms>8?'2':'1';if(!localRefs.length&&(!hasRemoteRecog()||!navigator.onLine))return;let data=new Float32Array(input);chunks.push(data);count+=data.length;if(count>=limit){let all=new Float32Array(count),pos=0;for(let a of chunks){all.set(a,pos);pos+=a.length}chunks=[];count=0;let sampleAt=Date.now();if(!busy)processSample(all,ctx.sampleRate,current,sampleAt)}};
  previousTrack=track;playing=false;track={title:'Listening for music',artist:'Waiting for a match',album:'Live session',lines:[],pending:true};elapsed=0;lastTick=Date.now();page='live';render();
- }catch(e){stageNote='Microphone access was unavailable. Check browser permissions.';stopListening(false)}finally{starting=false}
+ }catch(e){stageNote=window.Capacitor?.isNativePlatform?.()?'Microphone access was denied. Allow Microphone in App Settings and tap Start listening.':'Microphone access was unavailable. Check browser permissions.';stopListening(false)}finally{starting=false}
 }
 function stopListening(){listening=false;generation++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(ctx)ctx.close().catch(()=>{});ctx=null;candidate='';hits=0;matchHint='';syncWakeLock();if(track.pending){track=previousTrack||idleTrack;playing=false;elapsed=0;lastTick=Date.now()}if(page==='live')render()}
 function wav(samples,rate){
@@ -681,6 +687,7 @@ async function resumeListening(){
   if(permission.state==='granted')startListening();
  }catch{}
 }
+window.addEventListener('ll-mic-granted',()=>{stageNote='';resumeListening()});
 window.addEventListener('load',()=>{fetch(api('/api/status')).then(r=>{if(!r.ok)throw 0;return r.json()}).then(s=>{hasApiServer=true;configured=!!s.recognition;llmConfigured=!!s.llm;llmProvider=s.llmProvider||'AI';if(page==='settings'||page==='recaps')render();resumeListening()}).catch(()=>{})});
 if(typeof LocalCatalog!=='undefined')refreshLocalRefs().then(resumeListening);
 function settingsPage(){
