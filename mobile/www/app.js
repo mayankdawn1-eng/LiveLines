@@ -192,7 +192,7 @@ function bindConfirm(btn,label,fn){
   btn._confirmTimer=setTimeout(()=>{if(btn){btn.dataset.confirming='';btn.classList.remove('confirm-danger');btn.textContent=label}},3000);
  };
 }
-$('brandmark').innerHTML=icon('wave');$('smallBrand').innerHTML=icon('wave');$('settingsTop').innerHTML=icon('settings');
+const brandLogo='<img src="./icon.svg" alt="" style="width:100%;height:100%;border-radius:inherit;display:block">';$('brandmark').innerHTML=brandLogo;$('smallBrand').innerHTML=brandLogo;$('settingsTop').innerHTML=icon('settings');
 $('settingsTop').onclick=()=>go('settings');
 function go(p){page=p;location.hash=p;render()}
 window.addEventListener('hashchange',()=>{let p=location.hash.slice(1);if(navItems.some(x=>x[0]===p)&&page!==p){page=p;render()}});
