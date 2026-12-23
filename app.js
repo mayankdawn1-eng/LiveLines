@@ -166,10 +166,14 @@ async function exportPack(){
  toast('Artist pack exported');
 }
 async function fetchOnlineLyrics(title,artist){
- let r=await fetch(api('/api/lyrics?title='+encodeURIComponent(title)+'&artist='+encodeURIComponent(artist)));
- if(!r.ok)throw Error('Lyrics lookup unavailable.');
- let d=await r.json();
- if(d.synced)return d.synced;
+ try{
+  let r=await fetch(api('/api/lyrics?title='+encodeURIComponent(title)+'&artist='+encodeURIComponent(artist)));
+  if(r.ok){let d=await r.json();if(d.synced)return d.synced}
+ }catch{}
+ if(!prefs.apiBase){
+  let r=await fetch('https://lrclib.net/api/search?track_name='+encodeURIComponent(title)+'&artist_name='+encodeURIComponent(artist));
+  if(r.ok){let list=await r.json(),hit=Array.isArray(list)?list.find(x=>x.syncedLyrics):null;if(hit?.syncedLyrics)return hit.syncedLyrics}
+ }
  throw Error('No synced lyrics found for this track.');
 }
 const api=p=>(prefs.apiBase||'')+p;
@@ -521,7 +525,7 @@ window.addEventListener('beforeunload',()=>{if(stream)stream.getTracks().forEach
 fetch(api('/api/status')).then(r=>r.json()).then(s=>{configured=!!s.recognition}).catch(()=>{});
 let initial=location.hash.slice(1);if(navItems.some(x=>x[0]===initial))page=initial;
 online();render();
-if('serviceWorker' in navigator&&!window.Capacitor?.isNativePlatform?.())navigator.serviceWorker.register('/sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&!window.Capacitor?.isNativePlatform?.())navigator.serviceWorker.register('./sw.js').catch(()=>{});
 document.addEventListener?.('visibilitychange',()=>{if(!document.hidden&&(listening||playing))syncWakeLock()});
 document.addEventListener?.('keydown',e=>{
  if(page!=='live'||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName||''))return;
@@ -550,8 +554,13 @@ async function loadLyrics(t){
 }
 async function loadArtwork(t){
  try{
-  const r=await fetch(api('/api/artwork?q='+encodeURIComponent(t.title+' '+t.artist))),d=await r.json();
-  let art=safeHttpsUrl(d.art);
+  let artUrl=null;
+  try{const r=await fetch(api('/api/artwork?q='+encodeURIComponent(t.title+' '+t.artist)));if(r.ok){const d=await r.json();artUrl=d.art}}catch{}
+  if(!artUrl&&!prefs.apiBase){
+   const r=await fetch('https://itunes.apple.com/search?term='+encodeURIComponent(t.title+' '+t.artist)+'&entity=song&limit=1');
+   if(r.ok){const d=await r.json();artUrl=d.results?.[0]?.artworkUrl100?.replace('100x100bb','600x600bb')||null}
+  }
+  let art=safeHttpsUrl(artUrl);
   if(art){
    t.art=art;
    let k=key(t),changed=false;
@@ -629,9 +638,14 @@ function artistsPage(){
   if(q.length<2){if($('artistSuggestions'))$('artistSuggestions').innerHTML='';return}
   artistSuggestTimer=setTimeout(async()=>{
    try{
-    let r=await fetch(api('/api/artists?q='+encodeURIComponent(q))),d=await r.json();
+    let list=[];
+    try{let r=await fetch(api('/api/artists?q='+encodeURIComponent(q)));if(r.ok){let d=await r.json();list=d.artists||[]}}catch{}
+    if(!list.length&&!prefs.apiBase){
+     let r=await fetch('https://itunes.apple.com/search?term='+encodeURIComponent(q)+'&entity=musicArtist&limit=6');
+     if(r.ok){let d=await r.json();list=(d.results||[]).map(x=>({name:x.artistName,genre:x.primaryGenreName||''}))}
+    }
     let box=$('artistSuggestions');if(!box)return;
-    let items=(d.artists||[]).filter(a=>!artists.some(s=>String(s).toLowerCase()===a.name.toLowerCase())).slice(0,6);
+    let items=list.filter(a=>!artists.some(s=>String(s).toLowerCase()===a.name.toLowerCase())).slice(0,6);
     box.innerHTML=items.map(a=>'<button type="button" class="setlist-chip" data-suggestartist="'+esc(a.name)+'">+ '+esc(a.name)+(a.genre?' · '+esc(a.genre):'')+'</button>').join('');
     box.querySelectorAll('[data-suggestartist]').forEach(btn=>btn.onclick=()=>{addArtist(btn.dataset.suggestartist);render()});
    }catch{}

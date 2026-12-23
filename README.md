@@ -12,28 +12,28 @@
 </p>
 
 <p align="center">
-  <a href="#quick-start"><b>Quick Start</b></a> ·
+  <a href="https://mayankdawn1-eng.github.io/LiveLines/"><b>Live Website</b></a> ·
+  <a href="https://github.com/mayankdawn1-eng/LiveLines/releases/latest"><b>Download Android APK</b></a> ·
+  <a href="#quick-start">Quick Start</a> ·
   <a href="#install-on-your-phone-0">iOS &amp; Android ($0)</a> ·
-  <a href="#byok--environment-variables">BYOK &amp; API Keys</a> ·
-  <a href="#architecture">Architecture</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 <p align="center">
+  <a href="https://mayankdawn1-eng.github.io/LiveLines/">
+    <img src="https://img.shields.io/website?url=https%3A%2F%2Fmayankdawn1-eng.github.io%2FLiveLines%2F&label=Live%20Web%20App&style=flat" alt="Live Web App" />
+  </a>
   <a href="https://github.com/mayankdawn1-eng/LiveLines/actions/workflows/ci.yml">
     <img src="https://github.com/mayankdawn1-eng/LiveLines/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI Status" />
   </a>
   <a href="https://github.com/mayankdawn1-eng/LiveLines/actions/workflows/android-apk.yml">
     <img src="https://github.com/mayankdawn1-eng/LiveLines/actions/workflows/android-apk.yml/badge.svg?branch=main" alt="Android APK Build" />
   </a>
-  <a href="https://nodejs.org/">
-    <img src="https://img.shields.io/badge/Node.js-20%2B-339933?style=flat&logo=nodedotjs&logoColor=white" alt="Node.js 20+" />
+  <a href="https://github.com/mayankdawn1-eng/LiveLines/releases/latest">
+    <img src="https://img.shields.io/badge/Android-APK%20Release-3DDC84?style=flat&logo=android&logoColor=white" alt="Android APK Release" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat" alt="MIT License" />
-  </a>
-  <a href="CONTRIBUTING.md">
-    <img src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat" alt="PRs Welcome" />
   </a>
 </p>
 
@@ -75,13 +75,15 @@ cp .env.example .env
 
 ## Install on Your Phone ($0)
 
-### iPhone (Safari PWA — No $99 Developer Fee)
-1. Deploy `node server.mjs` over **HTTPS** (e.g. [Render](https://render.com), [Railway](https://railway.app), or [Fly.io](https://fly.io) free tier).
-2. Open your `https://...` URL in **Safari on iPhone**.
-3. Tap **Share → Add to Home Screen** — runs full-screen with mic capture and offline caching, and never expires.
+### iPhone / iPad (Safari PWA — No $99 Apple Developer Fee)
+1. Open the live HTTPS website in **Safari**: **https://mayankdawn1-eng.github.io/LiveLines/**
+2. Tap **Share → Add to Home Screen**.
+3. Launches full-screen with mic capture, local audio fingerprinting, synced lyrics, and offline caching — and never expires.
 
-### Android APK (GitHub Actions or Local)
-- **Download from GitHub Actions:** Every push to `main` runs [Build Android APK](.github/workflows/android-apk.yml) and uploads a `LiveLines-debug-apk` artifact.
+> *Why not an `.ipa` download?* Apple blocks installing unsigned `.ipa` files without either a \$99/yr Apple Developer account or 7-day re-signing via AltStore/Sideloadly. The Capacitor Xcode project is included under `mobile/ios/` if you want to build with Xcode.
+
+### Android APK (1-Click Download or Local Build)
+- **Direct APK Download:** Grab **`LiveLines-debug.apk`** from [**Releases → Latest**](https://github.com/mayankdawn1-eng/LiveLines/releases/latest) (built automatically by [Build Android APK](.github/workflows/android-apk.yml)).
 - **Build locally with Capacitor:**
   ```bash
   cd mobile
