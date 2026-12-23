@@ -39,7 +39,7 @@ function saveLibrary(nextPacks,nextLyrics,nextArtists){
 const safeHttpsUrl=u=>{try{let p=new URL(String(u));if(p.protocol!=='https:'||p.username||p.password)return null;let s=p.toString();return /[()'"\\\s]/.test(s)?null:s}catch{return null}};
 const safeArtUrl=u=>(u==='/cover.svg'||!u)?'/cover.svg':(safeHttpsUrl(u)||'/cover.svg');
 const cleanLines=arr=>Array.isArray(arr)?arr.filter(l=>Array.isArray(l)&&Number.isFinite(Number(l[0]))&&Number(l[0])>=0&&typeof l[1]==='string'&&l[1].trim()).map(l=>[Number(l[0]),l[1].trim()]).sort((a,b)=>a[0]-b[0]):[];
-let previousTrack=null,starting=false,wakeLock=null,syncOpen=false,manualScrollUntil=0,programmaticScrollUntil=0,lastLyricIdx=-2,lastSyncSec=-1,apiKeyErrorShown=false,lyricsEditOpen=false,streamsOpen=false,addSongOpen=false,importAudioOpen=false,renameRecapOpen=false,addRecapOpen=false,editRecapIdx=-1,stageNote='',concertMode=false,controlsIdleTimer=null;
+let previousTrack=null,starting=false,wakeLock=null,syncOpen=false,manualScrollUntil=0,programmaticScrollUntil=0,lastLyricIdx=-2,lastSyncSec=-1,apiKeyErrorShown=false,lyricsEditOpen=false,streamsOpen=false,addSongOpen=false,importAudioOpen=false,renameRecapOpen=false,addRecapOpen=false,editRecapIdx=-1,stageNote='',concertMode=false,controlsIdleTimer=null,hasApiServer=false;
 const LYRIC_LEAD=0.4,lyricsFetched=new Set();
 const POPULAR_ARTISTS=['Coldplay','Taylor Swift','The Weeknd','Ed Sheeran','Billie Eilish','Dua Lipa','Imagine Dragons','Arijit Singh','Diljit Dosanjh','Bruno Mars'];
 function matchesPreferredArtist(artistName){
@@ -170,7 +170,7 @@ async function fetchOnlineLyrics(title,artist){
   let r=await fetch(api('/api/lyrics?title='+encodeURIComponent(title)+'&artist='+encodeURIComponent(artist)));
   if(r.ok){let d=await r.json();if(d.synced)return d.synced}
  }catch{}
- if(!prefs.apiBase){
+ if(!hasApiServer&&!prefs.apiBase){
   let r=await fetch('https://lrclib.net/api/search?track_name='+encodeURIComponent(title)+'&artist_name='+encodeURIComponent(artist));
   if(r.ok){let list=await r.json(),hit=Array.isArray(list)?list.find(x=>x.syncedLyrics):null;if(hit?.syncedLyrics)return hit.syncedLyrics}
  }
@@ -522,7 +522,7 @@ async function recognize(blob,gen,sampleAt=Date.now()){
 function online(){let el=$('connection');el.innerHTML='<i></i> '+(navigator.onLine?'Online':'Offline')}
 window.addEventListener('online',online);window.addEventListener('offline',online);
 window.addEventListener('beforeunload',()=>{if(stream)stream.getTracks().forEach(t=>t.stop())});
-fetch(api('/api/status')).then(r=>r.json()).then(s=>{configured=!!s.recognition}).catch(()=>{});
+fetch(api('/api/status')).then(r=>{if(!r.ok)throw 0;return r.json()}).then(s=>{hasApiServer=true;configured=!!s.recognition}).catch(()=>{});
 let initial=location.hash.slice(1);if(navItems.some(x=>x[0]===initial))page=initial;
 online();render();
 if('serviceWorker' in navigator&&!window.Capacitor?.isNativePlatform?.())navigator.serviceWorker.register('./sw.js').catch(()=>{});
@@ -556,7 +556,7 @@ async function loadArtwork(t){
  try{
   let artUrl=null;
   try{const r=await fetch(api('/api/artwork?q='+encodeURIComponent(t.title+' '+t.artist)));if(r.ok){const d=await r.json();artUrl=d.art}}catch{}
-  if(!artUrl&&!prefs.apiBase){
+  if(!artUrl&&!hasApiServer&&!prefs.apiBase){
    const r=await fetch('https://itunes.apple.com/search?term='+encodeURIComponent(t.title+' '+t.artist)+'&entity=song&limit=1');
    if(r.ok){const d=await r.json();artUrl=d.results?.[0]?.artworkUrl100?.replace('100x100bb','600x600bb')||null}
   }
@@ -640,7 +640,7 @@ function artistsPage(){
    try{
     let list=[];
     try{let r=await fetch(api('/api/artists?q='+encodeURIComponent(q)));if(r.ok){let d=await r.json();list=d.artists||[]}}catch{}
-    if(!list.length&&!prefs.apiBase){
+    if(!list.length&&!hasApiServer&&!prefs.apiBase){
      let r=await fetch('https://itunes.apple.com/search?term='+encodeURIComponent(q)+'&entity=musicArtist&limit=6');
      if(r.ok){let d=await r.json();list=(d.results||[]).map(x=>({name:x.artistName,genre:x.primaryGenreName||''}))}
     }
@@ -681,7 +681,7 @@ async function resumeListening(){
   if(permission.state==='granted')startListening();
  }catch{}
 }
-window.addEventListener('load',()=>{fetch(api('/api/status')).then(r=>r.json()).then(s=>{configured=!!s.recognition;llmConfigured=!!s.llm;llmProvider=s.llmProvider||'AI';if(page==='settings'||page==='recaps')render();resumeListening()}).catch(()=>{})});
+window.addEventListener('load',()=>{fetch(api('/api/status')).then(r=>{if(!r.ok)throw 0;return r.json()}).then(s=>{hasApiServer=true;configured=!!s.recognition;llmConfigured=!!s.llm;llmProvider=s.llmProvider||'AI';if(page==='settings'||page==='recaps')render();resumeListening()}).catch(()=>{})});
 if(typeof LocalCatalog!=='undefined')refreshLocalRefs().then(resumeListening);
 function settingsPage(){
  $('content').innerHTML=heading('Settings','Listening, BYOK keys, privacy and preferences.')+
