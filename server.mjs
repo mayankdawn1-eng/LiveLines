@@ -129,9 +129,9 @@ http.createServer(async(req,res)=>{
   if(rateLimited(req,'recognize',20))return json(res,429,{error:'Too many requests'},req);
   const auddToken=cleanText(req.headers['x-audd-token'],200)||process.env.AUDD_API_TOKEN||'';
   const reqHost=cleanText(req.headers['x-acr-host'],120);
-  if(reqHost&&!/^[a-z0-9.-]+$/i.test(reqHost))return json(res,400,{error:'Invalid ACRCloud host'},req);
-  const acrHost=reqHost||ACR_HOST,acrKey=cleanText(req.headers['x-acr-key'],200)||ACR_ACCESS_KEY,acrSecret=cleanText(req.headers['x-acr-secret'],200)||ACR_ACCESS_SECRET;
-  const hasAcr=Boolean(acrHost&&/^[a-z0-9.-]+$/i.test(acrHost)&&acrKey&&acrSecret);
+  if(reqHost&&!/^[a-z0-9-]+\.acrcloud\.(com|cn)$/i.test(reqHost))return json(res,400,{error:'Invalid ACRCloud host'},req);
+  const acrHost=reqHost||ACR_HOST,acrKey=reqHost?cleanText(req.headers['x-acr-key'],200):(cleanText(req.headers['x-acr-key'],200)||ACR_ACCESS_KEY),acrSecret=reqHost?cleanText(req.headers['x-acr-secret'],200):(cleanText(req.headers['x-acr-secret'],200)||ACR_ACCESS_SECRET);
+  const hasAcr=Boolean(acrHost&&/^[a-z0-9-]+\.acrcloud\.(com|cn)$/i.test(acrHost)&&acrKey&&acrSecret);
   const gmKey=cleanText(req.headers['x-gemini-key'],200)||GEMINI_API_KEY;
   if(!hasAcr&&!auddToken&&!gmKey)return json(res,503,{error:'Recognition is not connected yet.'},req);
   if(Number(req.headers['content-length'])>2000000)return json(res,413,{error:'Sample too large'});

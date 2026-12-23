@@ -1,4 +1,4 @@
-const CACHE='livelines-v19',ASSETS=['./','./index.html','./app.js','./fingerprint.js','./fingerprint-worker.js','./local-catalog.js','./style.css','./cover.svg','./icon.svg','./manifest.webmanifest'];
+const CACHE='livelines-v20',ASSETS=['./','./index.html','./app.js','./fingerprint.js','./fingerprint-worker.js','./local-catalog.js','./style.css','./cover.svg','./icon.svg','./manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>{
  e.waitUntil(caches.keys()
@@ -13,7 +13,7 @@ self.addEventListener('fetch',e=>{
   return;
  }
  e.respondWith(caches.match(e.request,{ignoreSearch:true}).then(cached=>{
-  let net=fetch(e.request).then(r=>{if(r&&r.ok){let copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return r}).catch(()=>cached);
+  let net=fetch(e.request).then(r=>{if(r&&r.ok){let copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return r}).catch(()=>cached||Response.error());
   return cached||net;
  }));
 });

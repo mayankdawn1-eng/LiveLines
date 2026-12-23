@@ -15,7 +15,7 @@ const LocalCatalog=(()=>{
  const pending=new Map();let worker=null,nextId=1;
  function getWorker(){
   if(!worker){
-   worker=new Worker('/fingerprint-worker.js');
+   worker=new Worker('./fingerprint-worker.js');
    worker.onmessage=e=>{let p=pending.get(e.data?.id);if(!p)return;pending.delete(e.data.id);e.data.error?p.reject(Error(e.data.error)):p.resolve(e.data)};
    worker.onerror=()=>{for(let p of pending.values())p.reject(Error('Audio analysis could not start.'));pending.clear();worker.terminate();worker=null};
   }

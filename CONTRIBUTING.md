@@ -24,7 +24,7 @@ node --test tests/*.test.cjs
 
 ## Syncing Mobile Assets
 
-If you modify any web file (`index.html`, `style.css`, `app.js`, `fingerprint-worker.js`, `sw.js`, `manifest.webmanifest`, `icon.svg`), sync the Capacitor public folders before committing:
+If you modify any web file (`index.html`, `style.css`, `app.js`, `fingerprint.js`, `fingerprint-worker.js`, `local-catalog.js`, `cover.svg`, `icon.svg`, `manifest.webmanifest`, `sw.js`), sync the Capacitor public folders before committing:
 
 ```bash
 node mobile/sync-web.mjs

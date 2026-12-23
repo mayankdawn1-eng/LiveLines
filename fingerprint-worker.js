@@ -1,4 +1,4 @@
-importScripts('/fingerprint.js');
+importScripts('./fingerprint.js');
 let cachedRefs=[],cachedIndex=new Map();
 self.onmessage=e=>{
  const {id,type,samples,rate,references}=e.data||{};

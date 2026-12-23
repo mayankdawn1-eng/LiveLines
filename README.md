@@ -107,13 +107,13 @@ Keys can be entered directly in the in-app **Settings** panel (stored in `localS
 <summary><b>Keyboard Shortcuts &amp; Server API Endpoints</b></summary>
 
 ### Keyboard &amp; Gesture Shortcuts
-- `Space` — Start / pause listening
+- `Space` — Play / pause lyric preview (on demo or saved tracks)
 - `F` / `Esc` — Toggle True-Black OLED Concert Mode
 - `←` / `→` (or horizontal swipe) — Previous / next setlist track
 - `↑` / `↓` — Nudge lyric sync timing
 
 ### API Routes (`server.mjs`)
-- `GET /api/health` — Server status &amp; configured provider flags
+- `GET /api/status` — Server status &amp; configured provider flags
 - `GET /api/artists?q=...` — Artist autocomplete via iTunes Search
 - `GET /api/lyrics?artist=...&title=...` — Synced LRC &amp; plain lyrics via LRCLIB
 - `GET /api/artwork?artist=...&title=...` — Album artwork lookup

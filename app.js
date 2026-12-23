@@ -40,7 +40,7 @@ const safeHttpsUrl=u=>{try{let p=new URL(String(u));if(p.protocol!=='https:'||p.
 const safeArtUrl=u=>(u==='/cover.svg'||!u)?'/cover.svg':(safeHttpsUrl(u)||'/cover.svg');
 const cleanLines=arr=>Array.isArray(arr)?arr.filter(l=>Array.isArray(l)&&Number.isFinite(Number(l[0]))&&Number(l[0])>=0&&typeof l[1]==='string'&&l[1].trim()).map(l=>[Number(l[0]),l[1].trim()]).sort((a,b)=>a[0]-b[0]):[];
 let previousTrack=null,starting=false,wakeLock=null,syncOpen=false,manualScrollUntil=0,programmaticScrollUntil=0,lastLyricIdx=-2,lastSyncSec=-1,apiKeyErrorShown=false,lyricsEditOpen=false,streamsOpen=false,addSongOpen=false,importAudioOpen=false,renameRecapOpen=false,addRecapOpen=false,editRecapIdx=-1,stageNote='',concertMode=false,controlsIdleTimer=null,hasApiServer=false;
-const isStaticHost=()=>!hasApiServer&&!prefs.apiBase&&(!!window.Capacitor?.isNativePlatform?.()||/\.github\.io$/i.test(typeof location!=='undefined'?location.hostname:''));
+const isStaticHost=()=>!hasApiServer&&!prefs.apiBase&&(!!window.Capacitor?.isNativePlatform?.()||/\.(github\.io|netlify\.app|vercel\.app|pages\.dev)$/i.test(typeof location!=='undefined'?location.hostname||'':''));
 const LYRIC_LEAD=0.4,lyricsFetched=new Set();
 const POPULAR_ARTISTS=['Coldplay','Taylor Swift','The Weeknd','Ed Sheeran','Billie Eilish','Dua Lipa','Imagine Dragons','Arijit Singh','Diljit Dosanjh','Bruno Mars'];
 function matchesPreferredArtist(artistName){
@@ -119,6 +119,8 @@ function removeSetlist(i){
 }
 function playSetlistAt(i,autoPlay=true){
  let t=setlist[i];if(!t)return;
+ if(listening)stopListening();
+ lyricsEditOpen=false;streamsOpen=false;
  setlistIndex=i;track={...t,art:safeArtUrl(t.art),saved:true};elapsed=0;playing=autoPlay;lastTick=Date.now();
  syncWakeLock();
  if((!track.art||track.art==='/cover.svg')&&navigator.onLine)loadArtwork(track);
@@ -179,7 +181,7 @@ async function fetchOnlineLyrics(title,artist){
 }
 const api=p=>(prefs.apiBase||'')+p;
 const key=t=>(t.title+'|'+t.artist).toLowerCase();
-const toast=(msg)=>{if($('dialog').open){let error=$('dialogError');if(!error){error=document.createElement('p');error.id='dialogError';error.className='dialog-error';error.setAttribute('role','alert');$('dialogActions').before(error)}error.textContent=msg}};
+const toast=(msg)=>{if($('dialog')?.open){let error=$('dialogError');if(!error){error=document.createElement('p');error.id='dialogError';error.className='dialog-error';error.setAttribute('role','alert');$('dialogActions').before(error)}error.textContent=msg}else{let el=$('toast');if(el){el.textContent=msg;el.classList.add('show');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('show'),3000)}}};
 function apiKeyModal(title,msg){
  if(apiKeyErrorShown)return;
  apiKeyErrorShown=true;
@@ -310,10 +312,16 @@ const close=()=>$('dialog').close();
 function trackMenu(){modal('Track options','<p class="muted">'+esc(track.title)+' · '+esc(track.artist)+'</p><button class="soft" id="menuLyrics">Add or edit timed lyrics</button><button class="soft" id="menuSave">Save to current session</button><button class="soft" id="menuArtist">Save artist</button><p class="stream-label">Open in music</p>'+streams(track,true));$('menuLyrics').onclick=editLyrics;$('menuSave').onclick=()=>{if(!session){sessionDialog(track);return}let added=addToSession(track);close();toast(added?'Track added to session':'Track is already the latest session song')};$('menuArtist').onclick=()=>{let added=addArtist(track.artist);close();toast(added?'Artist saved':track.artist?'Artist is already saved':'Track has no artist name')}}
 function parseTimedLyrics(text){
  let parsed=[];
- for(let row of text.split('\n').filter(s=>s.trim())){
-  let m=row.trim().match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/);
-  if(!m||Number(m[2])>=60)throw Error('Use [mm:ss] before each line, with seconds below 60.');
-  if(m[3])parsed.push([Number(m[1])*60+Number(m[2]),m[3]]);
+ for(let raw of text.split('\n')){
+  let row=raw.trim();if(!row)continue;
+  if(/^\[(ar|ti|al|au|by|offset|re|ve|length):[^\]]*\]$/i.test(row))continue;
+  let times=[],rest=row,m;
+  while((m=rest.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/))){
+   if(Number(m[2])>=60)throw Error('Use [mm:ss] before each line, with seconds below 60.');
+   times.push(Number(m[1])*60+Number(m[2]));rest=m[3];
+  }
+  if(!times.length)throw Error('Use [mm:ss] before each line, with seconds below 60.');
+  if(rest)for(let t of times)parsed.push([t,rest]);
  }
  return parsed.sort((a,b)=>a[0]-b[0]);
 }
@@ -461,7 +469,7 @@ async function startListening(){
  previousTrack=track;playing=false;track={title:'Listening for music',artist:'Waiting for a match',album:'Live session',lines:[],pending:true};elapsed=0;lastTick=Date.now();page='live';render();
  }catch(e){stageNote=window.Capacitor?.isNativePlatform?.()?'Microphone access was denied. Allow Microphone in App Settings and tap Start listening.':'Microphone access was unavailable. Check browser permissions.';stopListening(false)}finally{starting=false}
 }
-function stopListening(){listening=false;generation++;document.documentElement?.style?.setProperty('--mic-rms','0');if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(ctx)ctx.close().catch(()=>{});ctx=null;candidate='';hits=0;matchHint='';syncWakeLock();if(track.pending){track=previousTrack||idleTrack;playing=false;elapsed=0;lastTick=Date.now()}if(page==='live')render()}
+function stopListening(){listening=false;busy=false;generation++;document.documentElement?.style?.setProperty('--mic-rms','0');if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(ctx)ctx.close().catch(()=>{});ctx=null;candidate='';hits=0;matchHint='';syncWakeLock();if(track.pending){track=previousTrack||idleTrack;playing=false;elapsed=0;lastTick=Date.now()}if(page==='live')render()}
 function wav(samples,rate){
  let target=16000,ratio=rate/target,len=Math.floor(samples.length/ratio),buf=new ArrayBuffer(44+len*2),v=new DataView(buf);
  const str=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
@@ -533,8 +541,8 @@ async function recognize(blob,gen,sampleAt=Date.now()){
    let cands=ad.metadata?.music||[];
    let entry=(artists.length&&cands.find(c=>matchesPreferredArtist((c?.result||c).artists?.map(a=>a.name).join(', ')||'')))||cands[0];
    let m=entry?.result||entry;
-   if(m&&m.title&&matchesPreferredArtist(m.artists?.map(a=>a.name).join(', ')||''))acceptMatch({title:m.title,artist:m.artists?.map(a=>a.name).join(', ')||'Unknown artist',album:m.album?.name||'',score:m.score??90,position:Number.isFinite(m.play_offset_ms)?m.play_offset_ms/1000:null},sampleAt);
-   else{matchHint='unsure';if(page==='live')updateSyncUI()}
+   if(m&&m.title&&(!artists.length||matchesPreferredArtist(m.artists?.map(a=>a.name).join(', ')||'')))acceptMatch({title:m.title,artist:m.artists?.map(a=>a.name).join(', ')||'Unknown artist',album:m.album?.name||'',score:m.score??90,position:Number.isFinite(m.play_offset_ms)?m.play_offset_ms/1000:null},sampleAt);
+   else{candidate='';hits=0;matchHint='unsure';if(page==='live')updateSyncUI()}
    return;
   }
   if(isStaticHost()&&byok.provider==='audd'&&byok.auddToken){
@@ -543,8 +551,8 @@ async function recognize(blob,gen,sampleAt=Date.now()){
    if(!listening||gen!==generation)return;
    if(ad.status==='error'){let msg=ad.error?.error_message||'AudD token error';stopListening();apiKeyModal('Recognition API key failed',msg);return}
    let res=ad.result;
-   if(res&&res.title&&matchesPreferredArtist(res.artist))acceptMatch({title:res.title,artist:res.artist||'',album:res.album||'',score:95},sampleAt);
-   else{matchHint=res&&res.title&&!matchesPreferredArtist(res.artist)?'Ignored non-preferred artist':'unsure';if(page==='live')updateSyncUI()}
+   if(res&&res.title&&(!artists.length||matchesPreferredArtist(res.artist)))acceptMatch({title:res.title,artist:res.artist||'',album:res.album||'',score:95},sampleAt);
+   else{candidate='';hits=0;matchHint='unsure';if(page==='live')updateSyncUI()}
    return;
   }
   if(isStaticHost()&&byok.llmProvider==='Gemini'&&byok.llmKey){
@@ -557,8 +565,8 @@ async function recognize(blob,gen,sampleAt=Date.now()){
    if(!gr.ok){stopListening();apiKeyModal('Recognition API key failed',gd.error?.message||'Gemini key error');return}
    let raw=gd.candidates?.[0]?.content?.parts?.[0]?.text||'';
    let m=raw.match(/\{[\s\S]*\}/),parsed=m?JSON.parse(m[0]):null;
-   if(parsed?.title&&matchesPreferredArtist(parsed.artist||''))acceptMatch({title:parsed.title,artist:parsed.artist||'',album:parsed.album||'',score:88},sampleAt);
-   else{matchHint='unsure';if(page==='live')updateSyncUI()}
+   if(parsed?.title&&(!artists.length||matchesPreferredArtist(parsed.artist||'')))acceptMatch({title:parsed.title,artist:parsed.artist||'',album:parsed.album||'',score:88},sampleAt);
+   else{candidate='';hits=0;matchHint='unsure';if(page==='live')updateSyncUI()}
    return;
   }
   let body=blob&&typeof blob.arrayBuffer==='function'?await blob.arrayBuffer():blob;

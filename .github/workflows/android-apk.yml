@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
 jobs:
   android-apk:
     runs-on: ubuntu-latest
