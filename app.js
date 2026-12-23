@@ -40,7 +40,9 @@ const safeHttpsUrl=u=>{try{let p=new URL(String(u));if(p.protocol!=='https:'||p.
 const safeArtUrl=u=>(u==='/cover.svg'||!u)?'/cover.svg':(safeHttpsUrl(u)||'/cover.svg');
 const cleanLines=arr=>Array.isArray(arr)?arr.filter(l=>Array.isArray(l)&&Number.isFinite(Number(l[0]))&&Number(l[0])>=0&&typeof l[1]==='string'&&l[1].trim()).map(l=>[Number(l[0]),l[1].trim()]).sort((a,b)=>a[0]-b[0]):[];
 let previousTrack=null,starting=false,wakeLock=null,syncOpen=false,manualScrollUntil=0,programmaticScrollUntil=0,lastLyricIdx=-2,lastSyncSec=-1,apiKeyErrorShown=false,lyricsEditOpen=false,streamsOpen=false,addSongOpen=false,importAudioOpen=false,renameRecapOpen=false,addRecapOpen=false,editRecapIdx=-1,stageNote='',concertMode=false,controlsIdleTimer=null,hasApiServer=false;
-const isStaticHost=()=>!hasApiServer&&!prefs.apiBase&&(!!window.Capacitor?.isNativePlatform?.()||/\.(github\.io|netlify\.app|vercel\.app|pages\.dev)$/i.test(typeof location!=='undefined'?location.hostname||'':''));
+const isHostedStatic=()=>!!window.Capacitor?.isNativePlatform?.()||(typeof location!=='undefined'&&(location.protocol==='file:'||/\.(github\.io|netlify\.app|vercel\.app|pages\.dev)$/i.test(location.hostname||'')));
+const isStaticHost=()=>!hasApiServer&&!prefs.apiBase&&isHostedStatic();
+const shouldProbeApi=()=>Boolean(prefs.apiBase)||!isHostedStatic();
 const LYRIC_LEAD=0.4,lyricsFetched=new Set();
 const POPULAR_ARTISTS=['Coldplay','Taylor Swift','The Weeknd','Ed Sheeran','Billie Eilish','Dua Lipa','Imagine Dragons','Arijit Singh','Diljit Dosanjh','Bruno Mars'];
 function matchesPreferredArtist(artistName){
@@ -168,14 +170,17 @@ async function exportPack(){
  let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='livelines-artist-pack.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
  toast('Artist pack exported');
 }
+async function readJsonSafe(r){try{return await r.json()}catch{return null}}
 async function fetchOnlineLyrics(title,artist){
- try{
-  let r=await fetch(api('/api/lyrics?title='+encodeURIComponent(title)+'&artist='+encodeURIComponent(artist)));
-  if(r.ok){let d=await r.json();if(d.synced)return d.synced}
- }catch{}
- if(!hasApiServer&&!prefs.apiBase){
+ if(hasApiServer||prefs.apiBase||shouldProbeApi()){
+  try{
+   let r=await fetch(api('/api/lyrics?title='+encodeURIComponent(title)+'&artist='+encodeURIComponent(artist)));
+   if(r.ok){let d=await readJsonSafe(r);if(d?.synced)return d.synced}
+  }catch{}
+ }
+ if(!prefs.apiBase){
   let r=await fetch('https://lrclib.net/api/search?track_name='+encodeURIComponent(title)+'&artist_name='+encodeURIComponent(artist));
-  if(r.ok){let list=await r.json(),hit=Array.isArray(list)?list.find(x=>x.syncedLyrics):null;if(hit?.syncedLyrics)return hit.syncedLyrics}
+  if(r.ok){let list=await readJsonSafe(r),hit=Array.isArray(list)?list.find(x=>x.syncedLyrics):null;if(hit?.syncedLyrics)return hit.syncedLyrics}
  }
  throw Error('No synced lyrics found for this track.');
 }
@@ -214,7 +219,7 @@ function live(){
   if($('activeSessionName'))$('activeSessionName').onchange=e=>{let v=e.target.value.trim();if(v&&session){session.name=v;save('active-session',session)}};
   return;
  }
- const lines=lyrics[key(track)]||track.lines||[], pending=!!track.pending, off=getOffset(track), artUrl=safeArtUrl(track.art);
+ const lines=(lyrics[key(track)]?.length?lyrics[key(track)]:track.lines)||[], pending=!!track.pending, off=getOffset(track), artUrl=safeArtUrl(track.art);
  const status=pending?(listening&&matchHint==='checking'?'Confirming…':listening&&matchHint==='unsure'?'Not sure':canRecognize()?'Listening':'Input test'):track.demo?'Demo preview':track.saved?'Saved song':listening?(matchHint==='checking'?'Confirming…':matchHint==='unsure'?'Not sure':'Live match'):'Last match';
  const syncToggle=lines.length&&!pending?'<button class="soft sync-btn" id="syncToggleBtn" aria-expanded="'+String(syncOpen)+'">'+(off?'Sync '+formatOffset(off):'Sync')+'</button>':'';
  const syncBar=lines.length&&!pending&&syncOpen?'<div class="sync-bar" role="group" aria-label="Lyric timing sync"><button class="soft sync-btn" id="nudgeM1">-1s</button><button class="soft sync-btn" id="nudgeM05">-0.5s</button><span class="offset-badge" id="offsetBadge">'+(off?'Offset '+formatOffset(off):'On time')+'</span><button class="soft sync-btn" id="nudgeP05">+0.5s</button><button class="soft sync-btn" id="nudgeP1">+1s</button><button class="soft sync-btn" id="resetSync">Reset</button><span class="sync-hint">Tap any line to resync</span></div>':'';
@@ -273,7 +278,7 @@ function live(){
 }
 function updateLyrics(){
  if(page!=='live')return;
- let lines=lyrics[key(track)]||track.lines||[], effective=Math.max(0,elapsed+getOffset(track)+LYRIC_LEAD), idx=-1;
+ let lines=(lyrics[key(track)]?.length?lyrics[key(track)]:track.lines)||[], effective=Math.max(0,elapsed+getOffset(track)+LYRIC_LEAD), idx=-1;
  for(let i=0;i<lines.length;i++)if(effective>=lines[i][0])idx=i;
  if(idx!==lastLyricIdx){
   lastLyricIdx=idx;
@@ -327,7 +332,7 @@ function parseTimedLyrics(text){
 }
 function formatLyricTime(t){let ms=Math.round(t*1000),minutes=Math.floor(ms/60000),seconds=(ms%60000)/1000;return String(minutes).padStart(2,'0')+':'+(seconds<10?'0':'')+String(seconds)}
 function editLyrics(){
- let existing=lyrics[key(track)]||track.lines||[];
+ let existing=(lyrics[key(track)]?.length?lyrics[key(track)]:track.lines)||[];
  let text=existing.map(([t,s])=>'['+formatLyricTime(t)+'] '+s).join('\n');
  modal('Timed lyrics','<p class="muted">Paste lyrics you have permission to use. Add a time like [00:12] before each line.</p><button class="soft" id="fetchLyricsBtn">Fetch synced lyrics online</button><label class="field">Lyrics<textarea id="lyricInput">'+esc(text)+'</textarea></label>',[['Cancel',close],['Save lyrics',()=>{let parsed;try{parsed=parseTimedLyrics($('lyricInput').value)}catch(e){toast(e.message);return}lyrics[key(track)]=parsed.sort((a,b)=>a[0]-b[0]);save('lyrics',lyrics);close();render();toast('Lyrics saved locally')},true]]);
  $('fetchLyricsBtn').onclick=async()=>{
@@ -390,20 +395,28 @@ function recapDetail(i){
     let headers={'content-type':'application/json'};
     if(byok.llmProvider==='OpenRouter'&&byok.llmKey)headers['x-openrouter-key']=byok.llmKey;
     else if(byok.llmProvider==='Gemini'&&byok.llmKey)headers['x-gemini-key']=byok.llmKey;
-    if(isStaticHost()&&byok.llmProvider==='Gemini'&&byok.llmKey){
+    if(isStaticHost()&&byok.llmKey){
      let prompt='Write a short, warm 2-sentence concert recap for this setlist: '+r.tracks.map(t=>t.title+' by '+t.artist).join(', ');
-     let gRes=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key='+encodeURIComponent(byok.llmKey),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});
-     let gData=await gRes.json();
-     if(!gRes.ok){apiKeyModal('AI API key failed',gData.error?.message||'Check your Gemini key in Settings.');throw Error(gData.error?.message||'Could not generate recap.')}
-     r.aiSummary=gData.candidates?.[0]?.content?.parts?.[0]?.text?.trim()||'';save('recaps',recaps);recapDetail(i);return;
+     if(byok.llmProvider==='Gemini'){
+      let gRes=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key='+encodeURIComponent(byok.llmKey),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});
+      let gData=await readJsonSafe(gRes);
+      if(!gRes.ok){apiKeyModal('AI API key failed',gData?.error?.message||'Check your Gemini key in Settings.');throw Error(gData?.error?.message||'Could not generate recap.')}
+      r.aiSummary=gData?.candidates?.[0]?.content?.parts?.[0]?.text?.trim()||'';save('recaps',recaps);recapDetail(i);return;
+     }
+     if(byok.llmProvider==='OpenRouter'){
+      let oRes=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+byok.llmKey},body:JSON.stringify({model:'openrouter/free',messages:[{role:'user',content:prompt}]})});
+      let oData=await readJsonSafe(oRes);
+      if(!oRes.ok){apiKeyModal('AI API key failed',oData?.error?.message||'Check your OpenRouter key in Settings.');throw Error(oData?.error?.message||'Could not generate recap.')}
+      r.aiSummary=oData?.choices?.[0]?.message?.content?.trim()||'';save('recaps',recaps);recapDetail(i);return;
+     }
     }
     let response=await fetch(api('/api/recap-summary'),{method:'POST',headers,body:JSON.stringify({tracks:r.tracks.map(({title,artist})=>({title,artist}))})});
-    let data=await response.json();
+    let data=await readJsonSafe(response);
     if(!response.ok){
-     if(response.status===401||response.status===403||response.status===503||/key|token|quota|auth/i.test(data.error||''))apiKeyModal('AI API key failed',data.error||'Check your OpenRouter or Gemini key in Settings.');
-     throw Error(data.error||'Could not generate recap.');
+     if(response.status===401||response.status===403||response.status===503||/key|token|quota|auth/i.test(data?.error||''))apiKeyModal('AI API key failed',data?.error||'Check your OpenRouter or Gemini key in Settings.');
+     throw Error(data?.error||'Could not generate recap.');
     }
-    r.aiSummary=data.summary;save('recaps',recaps);recapDetail(i);
+    r.aiSummary=data?.summary||'';save('recaps',recaps);recapDetail(i);
    }catch(e){if($('aiRecap')){$('aiRecap').disabled=false;$('aiRecap').textContent='Write AI recap'}if($('recapHeroErr'))$('recapHeroErr').textContent=e.message}
   };
  }
@@ -441,7 +454,7 @@ function shareCard(r){
   }
   let fname='livelines-'+(r.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,32)||'concert')+'.png';
   if(navigator.canShare&&typeof File!=='undefined'){
-   try{let f=new File([blob],fname,{type:'image/png'});if(navigator.canShare({files:[f]})){await navigator.share({title:r.name,files:[f]});return}}catch{}
+   try{let f=new File([blob],fname,{type:'image/png'});if(navigator.canShare({files:[f]})){await navigator.share({title:r.name,files:[f]});return}}catch(e){if(e?.name==='AbortError')return}
   }
   let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);toast('Share card downloaded');
  },'image/png');
@@ -465,7 +478,7 @@ async function startListening(){
  let proc=ctx.createScriptProcessor(4096,1,1), silent=ctx.createGain();silent.gain.value=0;source.connect(proc);proc.connect(silent);silent.connect(ctx.destination);
  let chunks=[],count=0,seconds=localRefs.length?3:5,limit=ctx.sampleRate*seconds;listening=true;generation++;let current=generation;
  syncWakeLock();
- proc.onaudioprocess=e=>{if(!listening||generation!==current)return;let input=e.inputBuffer.getChannelData(0),sum=0;for(let v of input)sum+=v*v;let rms=Math.min(100,Math.sqrt(sum/input.length)*500);document.documentElement?.style?.setProperty('--mic-rms',(rms/100).toFixed(3));let meter=$('inputLevel');if(meter)meter.style.width=rms+'%';let bars=$('micBars');if(bars)bars.dataset.level=rms>25?'3':rms>8?'2':'1';if(!localRefs.length&&(!hasRemoteRecog()||!navigator.onLine))return;let data=new Float32Array(input);chunks.push(data);count+=data.length;if(count>=limit){let all=new Float32Array(count),pos=0;for(let a of chunks){all.set(a,pos);pos+=a.length}chunks=[];count=0;let sampleAt=Date.now();if(!busy)processSample(all,ctx.sampleRate,current,sampleAt)}};
+ proc.onaudioprocess=e=>{if(!listening||generation!==current)return;let input=e.inputBuffer.getChannelData(0),sum=0;for(let v of input)sum+=v*v;let rms=Math.min(100,Math.sqrt(sum/input.length)*500);document.documentElement?.style?.setProperty('--mic-rms',(rms/100).toFixed(3));let meter=$('inputLevel');if(meter)meter.style.width=rms+'%';let bars=$('micBars');if(bars)bars.dataset.level=rms>25?'3':rms>8?'2':'1';if(!localRefs.length&&(!hasRemoteRecog()||!navigator.onLine))return;let data=new Float32Array(input);chunks.push(data);count+=data.length;if(count>=limit){let all=new Float32Array(count),pos=0,peak=0;for(let a of chunks){all.set(a,pos);pos+=a.length}for(let i=0;i<all.length;i+=64){let av=Math.abs(all[i]);if(av>peak)peak=av}chunks=[];count=0;if(peak<0.002)return;let sampleAt=Date.now();if(!busy)processSample(all,ctx.sampleRate,current,sampleAt)}};
  previousTrack=track;playing=false;track={title:'Listening for music',artist:'Waiting for a match',album:'Live session',lines:[],pending:true};elapsed=0;lastTick=Date.now();page='live';render();
  }catch(e){stageNote=window.Capacitor?.isNativePlatform?.()?'Microphone access was denied. Allow Microphone in App Settings and tap Start listening.':'Microphone access was unavailable. Check browser permissions.';stopListening(false)}finally{starting=false}
 }
@@ -535,9 +548,9 @@ async function recognize(blob,gen,sampleAt=Date.now()){
    let form=new FormData();
    for(let [k,v] of Object.entries({access_key:byok.acrKey,data_type:'audio',signature_version:'1',signature:sign,timestamp:ts,sample_bytes:String(ab.byteLength)}))form.append(k,v);
    form.append('sample',new Blob([ab],{type:'audio/wav'}),'sample.wav');
-   let ar=await fetch('https://'+byok.acrHost+'/v1/identify',{method:'POST',body:form}),ad=await ar.json();
+   let ar=await fetch('https://'+byok.acrHost+'/v1/identify',{method:'POST',body:form}),ad=await readJsonSafe(ar);
    if(!listening||gen!==generation)return;
-   if(ad.status?.code!==0&&ad.status?.code!==1001){stopListening();apiKeyModal('ACRCloud key error',ad.status?.msg||'Check your ACRCloud Host, Access Key, and Secret.');return}
+   if(!ar.ok||!ad||(ad.status?.code!==0&&ad.status?.code!==1001)){stopListening();apiKeyModal('ACRCloud key error',ad?.status?.msg||'Check your ACRCloud Host, Access Key, and Secret.');return}
    let cands=ad.metadata?.music||[];
    let entry=(artists.length&&cands.find(c=>matchesPreferredArtist((c?.result||c).artists?.map(a=>a.name).join(', ')||'')))||cands[0];
    let m=entry?.result||entry;
@@ -547,9 +560,9 @@ async function recognize(blob,gen,sampleAt=Date.now()){
   }
   if(isStaticHost()&&byok.provider==='audd'&&byok.auddToken){
    let fd=new FormData();fd.append('api_token',byok.auddToken);fd.append('file',blob instanceof Blob?blob:new Blob([blob],{type:'audio/wav'}),'clip.wav');
-   let ar=await fetch('https://api.audd.io/',{method:'POST',body:fd}),ad=await ar.json();
+   let ar=await fetch('https://api.audd.io/',{method:'POST',body:fd}),ad=await readJsonSafe(ar);
    if(!listening||gen!==generation)return;
-   if(ad.status==='error'){let msg=ad.error?.error_message||'AudD token error';stopListening();apiKeyModal('Recognition API key failed',msg);return}
+   if(!ar.ok||!ad||ad.status==='error'){let msg=ad?.error?.error_message||'AudD token error';stopListening();apiKeyModal('Recognition API key failed',msg);return}
    let res=ad.result;
    if(res&&res.title&&(!artists.length||matchesPreferredArtist(res.artist)))acceptMatch({title:res.title,artist:res.artist||'',album:res.album||'',score:95},sampleAt);
    else{candidate='';hits=0;matchHint='unsure';if(page==='live')updateSyncUI()}
@@ -560,9 +573,9 @@ async function recognize(blob,gen,sampleAt=Date.now()){
    let bytes=new Uint8Array(ab),bin='';for(let i=0;i<bytes.length;i+=8192)bin+=String.fromCharCode(...bytes.subarray(i,i+8192));
    let prompt='Identify the song in this short audio clip. Return ONLY valid JSON: {"title":"...","artist":"...","album":"..."} or {"title":""} if unknown.';
    let gr=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key='+encodeURIComponent(byok.llmKey),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'audio/wav',data:btoa(bin)}}]}]})});
-   let gd=await gr.json();
+   let gd=await readJsonSafe(gr);
    if(!listening||gen!==generation)return;
-   if(!gr.ok){stopListening();apiKeyModal('Recognition API key failed',gd.error?.message||'Gemini key error');return}
+   if(!gr.ok){stopListening();apiKeyModal('Recognition API key failed',gd?.error?.message||'Gemini key error');return}
    let raw=gd.candidates?.[0]?.content?.parts?.[0]?.text||'';
    let m=raw.match(/\{[\s\S]*\}/),parsed=m?JSON.parse(m[0]):null;
    if(parsed?.title&&(!artists.length||matchesPreferredArtist(parsed.artist||'')))acceptMatch({title:parsed.title,artist:parsed.artist||'',album:parsed.album||'',score:88},sampleAt);
@@ -570,9 +583,9 @@ async function recognize(blob,gen,sampleAt=Date.now()){
    return;
   }
   let body=blob&&typeof blob.arrayBuffer==='function'?await blob.arrayBuffer():blob;
-  let r=await fetch(api('/api/recognize'),{method:'POST',headers,body}),data=await r.json();
+  let r=await fetch(api('/api/recognize'),{method:'POST',headers,body}),data=await readJsonSafe(r);
   if(!r.ok){
-   let err=data.error||'Recognition unavailable';
+   let err=data?.error||'Recognition unavailable';
    if(r.status===401||r.status===403||r.status===503||/token|key|authorization|subscription|trial|credential/i.test(err)){
     stopListening();
     apiKeyModal('Recognition API key failed',err);
@@ -587,7 +600,6 @@ async function recognize(blob,gen,sampleAt=Date.now()){
 function online(){let el=$('connection');el.innerHTML='<i></i> '+(navigator.onLine?'Online':'Offline')}
 window.addEventListener('online',online);window.addEventListener('offline',online);
 window.addEventListener('beforeunload',()=>{if(stream)stream.getTracks().forEach(t=>t.stop())});
-fetch(api('/api/status')).then(r=>{if(!r.ok)throw 0;return r.json()}).then(s=>{hasApiServer=true;configured=!!s.recognition}).catch(()=>{});
 let initial=location.hash.slice(1);if(navItems.some(x=>x[0]===initial))page=initial;
 online();render();
 if('serviceWorker' in navigator&&!window.Capacitor?.isNativePlatform?.())navigator.serviceWorker.register('./sw.js').catch(()=>{});
@@ -615,15 +627,17 @@ async function loadLyrics(t){
    lyrics[k]=parsed;save('lyrics',lyrics);
    if(page==='live'&&key(track)===k)live();
   }
- }catch{}
+ }catch(e){if(e?.message!=='No synced lyrics found for this track.')lyricsFetched.delete(k)}
 }
 async function loadArtwork(t){
  try{
   let artUrl=null;
-  try{const r=await fetch(api('/api/artwork?q='+encodeURIComponent(t.title+' '+t.artist)));if(r.ok){const d=await r.json();artUrl=d.art}}catch{}
+  if(hasApiServer||prefs.apiBase||shouldProbeApi()){
+   try{const r=await fetch(api('/api/artwork?q='+encodeURIComponent(t.title+' '+t.artist)));if(r.ok){const d=await readJsonSafe(r);artUrl=d?.art}}catch{}
+  }
   if(!artUrl&&!hasApiServer&&!prefs.apiBase){
    const r=await fetch('https://itunes.apple.com/search?term='+encodeURIComponent(t.title+' '+t.artist)+'&entity=song&limit=1');
-   if(r.ok){const d=await r.json();artUrl=d.results?.[0]?.artworkUrl100?.replace('100x100bb','600x600bb')||null}
+   if(r.ok){const d=await readJsonSafe(r);artUrl=d?.results?.[0]?.artworkUrl100?.replace('100x100bb','600x600bb')||null}
   }
   let art=safeHttpsUrl(artUrl);
   if(art){
@@ -640,13 +654,31 @@ async function loadArtwork(t){
 }
 async function predictSetlistFor(artist){
  if(!artist)return 0;
- let headers={'content-type':'application/json'};
- if(byok.llmProvider==='Gemini'&&byok.llmKey)headers['x-gemini-key']=byok.llmKey;
- let r=await fetch(api('/api/predict-setlist'),{method:'POST',headers,body:JSON.stringify({artist})});
- let d=await r.json();
- if(!r.ok)throw Error(d.error||'Could not predict setlist.');
+ let songs=[];
+ if(isStaticHost()&&byok.llmKey){
+  let prompt='List the 10 most likely live concert setlist song titles for '+artist+'. Return ONLY a JSON array of song title strings.';
+  let raw='';
+  if(byok.llmProvider==='Gemini'){
+   let r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key='+encodeURIComponent(byok.llmKey),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});
+   let d=await readJsonSafe(r);if(!r.ok)throw Error(d?.error?.message||'Could not predict setlist.');
+   raw=d?.candidates?.[0]?.content?.parts?.[0]?.text||'';
+  }else if(byok.llmProvider==='OpenRouter'){
+   let r=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+byok.llmKey},body:JSON.stringify({model:'openrouter/free',messages:[{role:'user',content:prompt}]})});
+   let d=await readJsonSafe(r);if(!r.ok)throw Error(d?.error?.message||'Could not predict setlist.');
+   raw=d?.choices?.[0]?.message?.content||'';
+  }
+  let m=raw.match(/\[[\s\S]*\]/);songs=m?JSON.parse(m[0]):[];
+ }else{
+  let headers={'content-type':'application/json'};
+  if(byok.llmProvider==='Gemini'&&byok.llmKey)headers['x-gemini-key']=byok.llmKey;
+  else if(byok.llmProvider==='OpenRouter'&&byok.llmKey)headers['x-openrouter-key']=byok.llmKey;
+  let r=await fetch(api('/api/predict-setlist'),{method:'POST',headers,body:JSON.stringify({artist})});
+  let d=await readJsonSafe(r);
+  if(!r.ok)throw Error(d?.error||'Could not predict setlist.');
+  songs=d?.songs||[];
+ }
  let added=0;
- for(let title of (d.songs||[])){if(title&&!setlist.some(s=>key(s)===key({title,artist}))){addToSetlist({title,artist});added++}}
+ for(let title of songs){if(title&&!setlist.some(s=>key(s)===key({title,artist}))){addToSetlist({title,artist});added++}}
  return added;
 }
 function artistsPage(){
@@ -704,10 +736,12 @@ function artistsPage(){
   artistSuggestTimer=setTimeout(async()=>{
    try{
     let list=[];
-    try{let r=await fetch(api('/api/artists?q='+encodeURIComponent(q)));if(r.ok){let d=await r.json();list=d.artists||[]}}catch{}
+    if(hasApiServer||prefs.apiBase||shouldProbeApi()){
+     try{let r=await fetch(api('/api/artists?q='+encodeURIComponent(q)));if(r.ok){let d=await readJsonSafe(r);list=d?.artists||[]}}catch{}
+    }
     if(!list.length&&!hasApiServer&&!prefs.apiBase){
      let r=await fetch('https://itunes.apple.com/search?term='+encodeURIComponent(q)+'&entity=musicArtist&limit=6');
-     if(r.ok){let d=await r.json();list=(d.results||[]).map(x=>({name:x.artistName,genre:x.primaryGenreName||''}))}
+     if(r.ok){let d=await readJsonSafe(r);list=(d?.results||[]).map(x=>({name:x.artistName,genre:x.primaryGenreName||''}))}
     }
     let box=$('artistSuggestions');if(!box)return;
     let items=list.filter(a=>!artists.some(s=>String(s).toLowerCase()===a.name.toLowerCase())).slice(0,6);
@@ -747,7 +781,7 @@ async function resumeListening(){
  }catch{}
 }
 window.addEventListener('ll-mic-granted',()=>{stageNote='';resumeListening()});
-window.addEventListener('load',()=>{fetch(api('/api/status')).then(r=>{if(!r.ok)throw 0;return r.json()}).then(s=>{hasApiServer=true;configured=!!s.recognition;llmConfigured=!!s.llm;llmProvider=s.llmProvider||'AI';if(page==='settings'||page==='recaps')render();resumeListening()}).catch(()=>{})});
+window.addEventListener('load',()=>{if(shouldProbeApi())fetch(api('/api/status')).then(r=>{if(!r.ok)throw 0;return r.json()}).then(s=>{hasApiServer=true;configured=!!s.recognition;llmConfigured=!!s.llm;llmProvider=s.llmProvider||'AI';if(page==='settings'||page==='recaps')render();resumeListening()}).catch(()=>{})});
 if(typeof LocalCatalog!=='undefined')refreshLocalRefs().then(resumeListening);
 function settingsPage(){
  $('content').innerHTML=heading('Settings','Listening, BYOK keys, privacy and preferences.')+
@@ -774,7 +808,7 @@ function settingsPage(){
   if(raw&&!v){$('serverStatus').textContent='Enter a valid HTTPS server address.';return}
   v=v?v.replace(/\/$/,''):'';
   prefs.apiBase=v;prefs.consented=false;save('prefs',prefs);apiKeyErrorShown=false;
-  try{let r=await fetch(api('/api/status')),d=await r.json();configured=!!d.recognition;llmConfigured=!!d.llm;llmProvider=d.llmProvider||'AI';render();$('serverStatus').textContent='Connected ✓'}catch{configured=false;llmConfigured=false;$('serverStatus').textContent='Could not reach server'}
+  try{let r=await fetch(api('/api/status')),d=await readJsonSafe(r);if(!r.ok||!d)throw 0;hasApiServer=true;configured=!!d.recognition;llmConfigured=!!d.llm;llmProvider=d.llmProvider||'AI';render();$('serverStatus').textContent='Connected ✓'}catch{hasApiServer=false;configured=false;llmConfigured=false;$('serverStatus').textContent='Could not reach server'}
  };
  $('prefAuto').onchange=e=>{prefs.auto=e.target.checked;save('prefs',prefs)};
  $('prefCloudFallback').onchange=e=>{prefs.cloudFallback=e.target.checked;save('prefs',prefs)};

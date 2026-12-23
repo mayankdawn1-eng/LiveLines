@@ -134,11 +134,11 @@ http.createServer(async(req,res)=>{
   const hasAcr=Boolean(acrHost&&/^[a-z0-9-]+\.acrcloud\.(com|cn)$/i.test(acrHost)&&acrKey&&acrSecret);
   const gmKey=cleanText(req.headers['x-gemini-key'],200)||GEMINI_API_KEY;
   if(!hasAcr&&!auddToken&&!gmKey)return json(res,503,{error:'Recognition is not connected yet.'},req);
-  if(Number(req.headers['content-length'])>2000000)return json(res,413,{error:'Sample too large'});
+  if(Number(req.headers['content-length'])>2000000)return json(res,413,{error:'Sample too large'},req);
   let chunks=[],size=0;
-  for await(const chunk of req){size+=chunk.length;if(size>2000000)return json(res,413,{error:'Sample too large'});chunks.push(chunk)}
+  for await(const chunk of req){size+=chunk.length;if(size>2000000)return json(res,413,{error:'Sample too large'},req);chunks.push(chunk)}
   const audio=Buffer.concat(chunks);
-  if(audio.length<44||audio.toString('ascii',0,4)!=='RIFF'||audio.toString('ascii',8,12)!=='WAVE')return json(res,400,{error:'Invalid WAV audio sample'});
+  if(audio.length<44||audio.toString('ascii',0,4)!=='RIFF'||audio.toString('ascii',8,12)!=='WAVE')return json(res,400,{error:'Invalid WAV audio sample'},req);
   if(auddToken&&!reqHost){
   try{
     const form=new FormData();
@@ -146,10 +146,10 @@ http.createServer(async(req,res)=>{
     form.append('file',new Blob([audio],{type:'audio/wav'}),'sample.wav');
     const response=await fetch('https://api.audd.io/',{method:'POST',body:form,signal:AbortSignal.timeout(20000)});
     const data=await response.json();
-    if(data.status!=='success')return json(res,502,{error:data.error?.error_message||'AudD recognition failed.'});
+    if(data.status!=='success')return json(res,502,{error:data.error?.error_message||'AudD recognition failed.'},req);
     const m=data.result;
-    return json(res,200,{match:m?{title:m.title,artist:m.artist||'Unknown artist',album:m.album||'',score:95,position:null,external:{}}:null});
-   }catch{return json(res,502,{error:'AudD recognition service is unavailable.'})}
+    return json(res,200,{match:m?{title:m.title,artist:m.artist||'Unknown artist',album:m.album||'',score:95,position:null,external:{}}:null},req);
+   }catch{return json(res,502,{error:'AudD recognition service is unavailable.'},req)}
   }
   if(!hasAcr&&!auddToken&&gmKey){
    try{
@@ -174,16 +174,16 @@ http.createServer(async(req,res)=>{
    form.append('sample',new Blob([audio],{type:'audio/wav'}),'sample.wav');
    const response=await fetch('https://'+acrHost+'/v1/identify',{method:'POST',body:form,signal:AbortSignal.timeout(20000)});
    const data=await response.json();
-   if(data.status?.code!==0&&data.status?.code!==1001)return json(res,502,{error:'Recognition service could not complete the request.'});
+   if(data.status?.code!==0&&data.status?.code!==1001)return json(res,502,{error:'Recognition service could not complete the request.'},req);
    const pref=cleanText(req.headers['x-preferred-artists'],400).toLowerCase().split(',').map(s=>s.trim()).filter(Boolean);
    const candidates=data.metadata?.music||[];
    const entry=(pref.length&&candidates.find(c=>{const r=c?.result||c;const names=(r.artists||[]).map(a=>String(a.name||'').toLowerCase()).join(', ');return pref.some(p=>names.includes(p))}))||candidates[0];
    const m=entry?.result||entry;
-   return json(res,200,{match:m?{title:m.title,artist:m.artists?.map(a=>a.name).join(', ')||'Unknown artist',album:m.album?.name||'',score:m.score,position:Number.isFinite(m.play_offset_ms)?m.play_offset_ms/1000:null,external:m.external_metadata||{}}:null});
-  }catch{return json(res,502,{error:'Recognition service is unavailable.'})}
+   return json(res,200,{match:m?{title:m.title,artist:m.artists?.map(a=>a.name).join(', ')||'Unknown artist',album:m.album?.name||'',score:m.score,position:Number.isFinite(m.play_offset_ms)?m.play_offset_ms/1000:null,external:m.external_metadata||{}}:null},req);
+  }catch{return json(res,502,{error:'Recognition service is unavailable.'},req)}
  }
- if(req.method!=='GET')return json(res,405,{error:'Method not allowed'});
+ if(req.method!=='GET')return json(res,405,{error:'Method not allowed'},req);
  const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/fingerprint.js':'fingerprint.js','/fingerprint-worker.js':'fingerprint-worker.js','/local-catalog.js':'local-catalog.js','/style.css':'style.css','/cover.svg':'cover.svg','/icon.svg':'icon.svg','/favicon.ico':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
- const file=files[url.pathname];if(!file)return json(res,404,{error:'Not found'});
- try{res.writeHead(200,{'Content-Type':types[path.extname(file)]||'text/plain',...secHeaders});res.end(await readFile(path.join(root,file)))}catch{json(res,404,{error:'Not found'})}
+ const file=files[url.pathname];if(!file)return json(res,404,{error:'Not found'},req);
+ try{res.writeHead(200,{'Content-Type':types[path.extname(file)]||'text/plain',...secHeaders});res.end(await readFile(path.join(root,file)))}catch{json(res,404,{error:'Not found'},req)}
 }).listen(Number(process.env.PORT||8765),process.env.HOST||'127.0.0.1',()=>console.log('LiveLines running at http://localhost:'+(process.env.PORT||8765)));
