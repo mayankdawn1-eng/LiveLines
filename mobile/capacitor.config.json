@@ -1,0 +1,10 @@
+{
+  "appId": "app.livelines.concert",
+  "appName": "LiveLines",
+  "webDir": "www",
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

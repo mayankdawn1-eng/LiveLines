@@ -1,0 +1,8 @@
+.DS_Store
+.env
+.env.*
+*.env
+*.log
+node_modules/
+mobile/node_modules/
+qa-reports/
