@@ -1,4 +1,4 @@
-const CACHE='livelines-v16',ASSETS=['./','./index.html','./app.js','./fingerprint.js','./fingerprint-worker.js','./local-catalog.js','./style.css','./cover.svg','./icon.svg','./manifest.webmanifest'];
+const CACHE='livelines-v17',ASSETS=['./','./index.html','./app.js','./fingerprint.js','./fingerprint-worker.js','./local-catalog.js','./style.css','./cover.svg','./icon.svg','./manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>{
  e.waitUntil(caches.keys()

@@ -40,6 +40,7 @@ const safeHttpsUrl=u=>{try{let p=new URL(String(u));if(p.protocol!=='https:'||p.
 const safeArtUrl=u=>(u==='/cover.svg'||!u)?'/cover.svg':(safeHttpsUrl(u)||'/cover.svg');
 const cleanLines=arr=>Array.isArray(arr)?arr.filter(l=>Array.isArray(l)&&Number.isFinite(Number(l[0]))&&Number(l[0])>=0&&typeof l[1]==='string'&&l[1].trim()).map(l=>[Number(l[0]),l[1].trim()]).sort((a,b)=>a[0]-b[0]):[];
 let previousTrack=null,starting=false,wakeLock=null,syncOpen=false,manualScrollUntil=0,programmaticScrollUntil=0,lastLyricIdx=-2,lastSyncSec=-1,apiKeyErrorShown=false,lyricsEditOpen=false,streamsOpen=false,addSongOpen=false,importAudioOpen=false,renameRecapOpen=false,addRecapOpen=false,editRecapIdx=-1,stageNote='',concertMode=false,controlsIdleTimer=null,hasApiServer=false;
+const isStaticHost=()=>!hasApiServer&&!prefs.apiBase&&(!!window.Capacitor?.isNativePlatform?.()||/\.github\.io$/i.test(typeof location!=='undefined'?location.hostname:''));
 const LYRIC_LEAD=0.4,lyricsFetched=new Set();
 const POPULAR_ARTISTS=['Coldplay','Taylor Swift','The Weeknd','Ed Sheeran','Billie Eilish','Dua Lipa','Imagine Dragons','Arijit Singh','Diljit Dosanjh','Bruno Mars'];
 function matchesPreferredArtist(artistName){
@@ -381,6 +382,13 @@ function recapDetail(i){
     let headers={'content-type':'application/json'};
     if(byok.llmProvider==='OpenRouter'&&byok.llmKey)headers['x-openrouter-key']=byok.llmKey;
     else if(byok.llmProvider==='Gemini'&&byok.llmKey)headers['x-gemini-key']=byok.llmKey;
+    if(isStaticHost()&&byok.llmProvider==='Gemini'&&byok.llmKey){
+     let prompt='Write a short, warm 2-sentence concert recap for this setlist: '+r.tracks.map(t=>t.title+' by '+t.artist).join(', ');
+     let gRes=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key='+encodeURIComponent(byok.llmKey),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt}]}]})});
+     let gData=await gRes.json();
+     if(!gRes.ok){apiKeyModal('AI API key failed',gData.error?.message||'Check your Gemini key in Settings.');throw Error(gData.error?.message||'Could not generate recap.')}
+     r.aiSummary=gData.candidates?.[0]?.content?.parts?.[0]?.text?.trim()||'';save('recaps',recaps);recapDetail(i);return;
+    }
     let response=await fetch(api('/api/recap-summary'),{method:'POST',headers,body:JSON.stringify({tracks:r.tracks.map(({title,artist})=>({title,artist}))})});
     let data=await response.json();
     if(!response.ok){
@@ -449,11 +457,11 @@ async function startListening(){
  let proc=ctx.createScriptProcessor(4096,1,1), silent=ctx.createGain();silent.gain.value=0;source.connect(proc);proc.connect(silent);silent.connect(ctx.destination);
  let chunks=[],count=0,seconds=localRefs.length?3:5,limit=ctx.sampleRate*seconds;listening=true;generation++;let current=generation;
  syncWakeLock();
- proc.onaudioprocess=e=>{if(!listening||generation!==current)return;let input=e.inputBuffer.getChannelData(0),sum=0;for(let v of input)sum+=v*v;let rms=Math.min(100,Math.sqrt(sum/input.length)*500);let meter=$('inputLevel');if(meter)meter.style.width=rms+'%';let bars=$('micBars');if(bars)bars.dataset.level=rms>25?'3':rms>8?'2':'1';if(!localRefs.length&&(!hasRemoteRecog()||!navigator.onLine))return;let data=new Float32Array(input);chunks.push(data);count+=data.length;if(count>=limit){let all=new Float32Array(count),pos=0;for(let a of chunks){all.set(a,pos);pos+=a.length}chunks=[];count=0;let sampleAt=Date.now();if(!busy)processSample(all,ctx.sampleRate,current,sampleAt)}};
+ proc.onaudioprocess=e=>{if(!listening||generation!==current)return;let input=e.inputBuffer.getChannelData(0),sum=0;for(let v of input)sum+=v*v;let rms=Math.min(100,Math.sqrt(sum/input.length)*500);document.documentElement?.style?.setProperty('--mic-rms',(rms/100).toFixed(3));let meter=$('inputLevel');if(meter)meter.style.width=rms+'%';let bars=$('micBars');if(bars)bars.dataset.level=rms>25?'3':rms>8?'2':'1';if(!localRefs.length&&(!hasRemoteRecog()||!navigator.onLine))return;let data=new Float32Array(input);chunks.push(data);count+=data.length;if(count>=limit){let all=new Float32Array(count),pos=0;for(let a of chunks){all.set(a,pos);pos+=a.length}chunks=[];count=0;let sampleAt=Date.now();if(!busy)processSample(all,ctx.sampleRate,current,sampleAt)}};
  previousTrack=track;playing=false;track={title:'Listening for music',artist:'Waiting for a match',album:'Live session',lines:[],pending:true};elapsed=0;lastTick=Date.now();page='live';render();
  }catch(e){stageNote=window.Capacitor?.isNativePlatform?.()?'Microphone access was denied. Allow Microphone in App Settings and tap Start listening.':'Microphone access was unavailable. Check browser permissions.';stopListening(false)}finally{starting=false}
 }
-function stopListening(){listening=false;generation++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(ctx)ctx.close().catch(()=>{});ctx=null;candidate='';hits=0;matchHint='';syncWakeLock();if(track.pending){track=previousTrack||idleTrack;playing=false;elapsed=0;lastTick=Date.now()}if(page==='live')render()}
+function stopListening(){listening=false;generation++;document.documentElement?.style?.setProperty('--mic-rms','0');if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(ctx)ctx.close().catch(()=>{});ctx=null;candidate='';hits=0;matchHint='';syncWakeLock();if(track.pending){track=previousTrack||idleTrack;playing=false;elapsed=0;lastTick=Date.now()}if(page==='live')render()}
 function wav(samples,rate){
  let target=16000,ratio=rate/target,len=Math.floor(samples.length/ratio),buf=new ArrayBuffer(44+len*2),v=new DataView(buf);
  const str=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
@@ -510,6 +518,15 @@ async function recognize(blob,gen,sampleAt=Date.now()){
   else if(byok.provider==='acr'&&byok.acrHost&&byok.acrKey&&byok.acrSecret){headers['x-acr-host']=byok.acrHost;headers['x-acr-key']=byok.acrKey;headers['x-acr-secret']=byok.acrSecret}
   else if(byok.llmProvider==='Gemini'&&byok.llmKey)headers['x-gemini-key']=byok.llmKey;
   if(artists.length)headers['x-preferred-artists']=artists.slice(0,12).join(',');
+  if(isStaticHost()&&byok.provider==='audd'&&byok.auddToken){
+   let fd=new FormData();fd.append('api_token',byok.auddToken);fd.append('file',blob instanceof Blob?blob:new Blob([blob],{type:'audio/wav'}),'clip.wav');
+   let ar=await fetch('https://api.audd.io/',{method:'POST',body:fd}),ad=await ar.json();
+   if(ad.status==='error'){let msg=ad.error?.error_message||'AudD token error';stopListening();apiKeyModal('Recognition API key failed',msg);return}
+   let res=ad.result;
+   if(res&&res.title&&matchesPreferredArtist(res.artist))acceptMatch({title:res.title,artist:res.artist||'',album:res.album||'',confidence:95},gen,sampleAt);
+   else{matchHint=res&&res.title&&!matchesPreferredArtist(res.artist)?'Ignored non-preferred artist':'No confident match yet';if(page==='live')updateSyncUI()}
+   return;
+  }
   let body=blob&&typeof blob.arrayBuffer==='function'?await blob.arrayBuffer():blob;
   let r=await fetch(api('/api/recognize'),{method:'POST',headers,body}),data=await r.json();
   if(!r.ok){
