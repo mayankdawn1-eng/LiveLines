@@ -71,7 +71,7 @@ function updateMediaSession(t){
 }
 const formatSetlistText=r=>(r?.tracks||[]).map((t,j)=>(j+1)+'. '+t.title+' — '+t.artist).join('\n');
 let recaps=read('recaps',[]), artists=read('artists',[]), packs=read('packs',[]), lyrics=read('lyrics',{}), setlist=read('setlist',[]), setlistIndex=-1, offsets=read('offsets',{}), prefs=read('prefs',{auto:true,cloudFallback:false}), byok=read('byok',{provider:'none',acrHost:'',acrKey:'',acrSecret:'',auddToken:'',llmProvider:'none',llmKey:''}), page='live', track=idleTrack, playing=false, elapsed=0, lastTick=Date.now(), listening=false, configured=false, stream=null, ctx=null, timer=null, captureTimer=null, busy=false, session=read('active-session',null), candidate='', hits=0, generation=0, matchHint='';
-const hasRemoteRecog=()=>Boolean(configured||(byok.provider==='acr'&&byok.acrHost&&byok.acrKey&&byok.acrSecret)||(byok.provider==='audd'&&byok.auddToken));
+const hasRemoteRecog=()=>Boolean(configured||(byok.provider==='acr'&&byok.acrHost&&byok.acrKey&&byok.acrSecret)||(byok.provider==='audd'&&byok.auddToken)||(byok.llmProvider==='Gemini'&&byok.llmKey));
 const hasLlm=()=>llmConfigured||(byok.llmProvider!=='none'&&Boolean(byok.llmKey));
 const canRecognize=()=>hasRemoteRecog()||localRefs.length>0;
 async function syncWakeLock(){
@@ -518,13 +518,47 @@ async function recognize(blob,gen,sampleAt=Date.now()){
   else if(byok.provider==='acr'&&byok.acrHost&&byok.acrKey&&byok.acrSecret){headers['x-acr-host']=byok.acrHost;headers['x-acr-key']=byok.acrKey;headers['x-acr-secret']=byok.acrSecret}
   else if(byok.llmProvider==='Gemini'&&byok.llmKey)headers['x-gemini-key']=byok.llmKey;
   if(artists.length)headers['x-preferred-artists']=artists.slice(0,12).join(',');
+  if(isStaticHost()&&byok.provider==='acr'&&byok.acrHost&&byok.acrKey&&byok.acrSecret){
+   let ab=blob&&typeof blob.arrayBuffer==='function'?await blob.arrayBuffer():blob;
+   let ts=String(Math.floor(Date.now()/1000)),enc=new TextEncoder();
+   let ck=await crypto.subtle.importKey('raw',enc.encode(byok.acrSecret),{name:'HMAC',hash:'SHA-1'},false,['sign']);
+   let sigBuf=await crypto.subtle.sign('HMAC',ck,enc.encode(['POST','/v1/identify',byok.acrKey,'audio','1',ts].join('\n')));
+   let sign=btoa(String.fromCharCode(...new Uint8Array(sigBuf)));
+   let form=new FormData();
+   for(let [k,v] of Object.entries({access_key:byok.acrKey,data_type:'audio',signature_version:'1',signature:sign,timestamp:ts,sample_bytes:String(ab.byteLength)}))form.append(k,v);
+   form.append('sample',new Blob([ab],{type:'audio/wav'}),'sample.wav');
+   let ar=await fetch('https://'+byok.acrHost+'/v1/identify',{method:'POST',body:form}),ad=await ar.json();
+   if(!listening||gen!==generation)return;
+   if(ad.status?.code!==0&&ad.status?.code!==1001){stopListening();apiKeyModal('ACRCloud key error',ad.status?.msg||'Check your ACRCloud Host, Access Key, and Secret.');return}
+   let cands=ad.metadata?.music||[];
+   let entry=(artists.length&&cands.find(c=>matchesPreferredArtist((c?.result||c).artists?.map(a=>a.name).join(', ')||'')))||cands[0];
+   let m=entry?.result||entry;
+   if(m&&m.title&&matchesPreferredArtist(m.artists?.map(a=>a.name).join(', ')||''))acceptMatch({title:m.title,artist:m.artists?.map(a=>a.name).join(', ')||'Unknown artist',album:m.album?.name||'',score:m.score??90,position:Number.isFinite(m.play_offset_ms)?m.play_offset_ms/1000:null},sampleAt);
+   else{matchHint='unsure';if(page==='live')updateSyncUI()}
+   return;
+  }
   if(isStaticHost()&&byok.provider==='audd'&&byok.auddToken){
    let fd=new FormData();fd.append('api_token',byok.auddToken);fd.append('file',blob instanceof Blob?blob:new Blob([blob],{type:'audio/wav'}),'clip.wav');
    let ar=await fetch('https://api.audd.io/',{method:'POST',body:fd}),ad=await ar.json();
+   if(!listening||gen!==generation)return;
    if(ad.status==='error'){let msg=ad.error?.error_message||'AudD token error';stopListening();apiKeyModal('Recognition API key failed',msg);return}
    let res=ad.result;
-   if(res&&res.title&&matchesPreferredArtist(res.artist))acceptMatch({title:res.title,artist:res.artist||'',album:res.album||'',confidence:95},gen,sampleAt);
-   else{matchHint=res&&res.title&&!matchesPreferredArtist(res.artist)?'Ignored non-preferred artist':'No confident match yet';if(page==='live')updateSyncUI()}
+   if(res&&res.title&&matchesPreferredArtist(res.artist))acceptMatch({title:res.title,artist:res.artist||'',album:res.album||'',score:95},sampleAt);
+   else{matchHint=res&&res.title&&!matchesPreferredArtist(res.artist)?'Ignored non-preferred artist':'unsure';if(page==='live')updateSyncUI()}
+   return;
+  }
+  if(isStaticHost()&&byok.llmProvider==='Gemini'&&byok.llmKey){
+   let ab=blob&&typeof blob.arrayBuffer==='function'?await blob.arrayBuffer():blob;
+   let bytes=new Uint8Array(ab),bin='';for(let i=0;i<bytes.length;i+=8192)bin+=String.fromCharCode(...bytes.subarray(i,i+8192));
+   let prompt='Identify the song in this short audio clip. Return ONLY valid JSON: {"title":"...","artist":"...","album":"..."} or {"title":""} if unknown.';
+   let gr=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key='+encodeURIComponent(byok.llmKey),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'audio/wav',data:btoa(bin)}}]}]})});
+   let gd=await gr.json();
+   if(!listening||gen!==generation)return;
+   if(!gr.ok){stopListening();apiKeyModal('Recognition API key failed',gd.error?.message||'Gemini key error');return}
+   let raw=gd.candidates?.[0]?.content?.parts?.[0]?.text||'';
+   let m=raw.match(/\{[\s\S]*\}/),parsed=m?JSON.parse(m[0]):null;
+   if(parsed?.title&&matchesPreferredArtist(parsed.artist||''))acceptMatch({title:parsed.title,artist:parsed.artist||'',album:parsed.album||'',score:88},sampleAt);
+   else{matchHint='unsure';if(page==='live')updateSyncUI()}
    return;
   }
   let body=blob&&typeof blob.arrayBuffer==='function'?await blob.arrayBuffer():blob;
