@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://github.com/mayankdawn1-eng/LiveLines">
-    <img src="icon.svg" width="88" height="88" alt="LiveLines logo" />
+    <img src="logo.png" width="88" height="88" alt="LiveLines logo" />
   </a>
 </p>
 

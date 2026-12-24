@@ -225,8 +225,9 @@ body.concert-mode .stage-glow,body.concert-mode .stage-art-glow{display:none!imp
 input,textarea,select,input.inline-status{font-size:16px}
 @media(max-width:800px){
  body:not(.concert-mode){background-attachment:scroll}
- .topbar{display:none}
- .content{padding:calc(16px + env(safe-area-inset-top)) 16px 26px}
+ .topbar{display:flex;height:calc(52px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 16px 0}
+ .live-kicker h1{display:none}
+ .content{padding:14px 16px 26px}
  .app{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
  .stage-top{padding:16px 16px 0;flex-wrap:wrap;gap:8px}
  .stage-layout{padding:16px}

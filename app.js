@@ -72,7 +72,7 @@ function updateMediaSession(t){
  }catch{}
 }
 const formatSetlistText=r=>(r?.tracks||[]).map((t,j)=>(j+1)+'. '+t.title+' — '+t.artist).join('\n');
-let recaps=read('recaps',[]), artists=read('artists',[]), packs=read('packs',[]), lyrics=read('lyrics',{}), setlist=read('setlist',[]), setlistIndex=-1, offsets=read('offsets',{}), prefs=read('prefs',{auto:true,cloudFallback:false}), byok=read('byok',{provider:'none',acrHost:'',acrKey:'',acrSecret:'',auddToken:'',llmProvider:'none',llmKey:''}), page='live', track=idleTrack, playing=false, elapsed=0, lastTick=Date.now(), listening=false, configured=false, stream=null, ctx=null, timer=null, captureTimer=null, busy=false, session=read('active-session',null), candidate='', hits=0, generation=0, matchHint='';
+let recaps=read('recaps',[]), artists=read('artists',[]), packs=read('packs',[]), lyrics=read('lyrics',{}), setlist=read('setlist',[]), setlistIndex=-1, offsets=read('offsets',{}), prefs=read('prefs',{auto:true,cloudFallback:false}), byok=read('byok',{provider:'none',acrHost:'',acrKey:'',acrSecret:'',auddToken:'',llmProvider:'none',llmKey:''}), page='live', track=idleTrack, playing=false, elapsed=0, lastTick=Date.now(), listening=false, configured=false, stream=null, ctx=null, procNode=null, timer=null, captureTimer=null, busy=false, session=read('active-session',null), candidate='', hits=0, generation=0, matchHint='';
 const hasRemoteRecog=()=>Boolean(configured||(byok.provider==='acr'&&byok.acrHost&&byok.acrKey&&byok.acrSecret)||(byok.provider==='audd'&&byok.auddToken)||(byok.llmProvider==='Gemini'&&byok.llmKey));
 const hasLlm=()=>llmConfigured||(byok.llmProvider!=='none'&&Boolean(byok.llmKey));
 const canRecognize=()=>hasRemoteRecog()||localRefs.length>0;
@@ -475,14 +475,14 @@ async function startListening(){
   }
  prefs.consented=true;save('prefs',prefs);ctx=new AudioContext();await ctx.resume();let source=ctx.createMediaStreamSource(stream);
  // Capture short samples for recognition while keeping microphone audio out of speakers.
- let proc=ctx.createScriptProcessor(4096,1,1), silent=ctx.createGain();silent.gain.value=0;source.connect(proc);proc.connect(silent);silent.connect(ctx.destination);
+ let proc=ctx.createScriptProcessor(4096,1,1), silent=ctx.createGain();silent.gain.value=0;source.connect(proc);proc.connect(silent);silent.connect(ctx.destination);procNode=proc;
  let chunks=[],count=0,seconds=localRefs.length?3:5,limit=ctx.sampleRate*seconds;listening=true;generation++;let current=generation;
  syncWakeLock();
  proc.onaudioprocess=e=>{if(!listening||generation!==current)return;let input=e.inputBuffer.getChannelData(0),sum=0;for(let v of input)sum+=v*v;let rms=Math.min(100,Math.sqrt(sum/input.length)*500);document.documentElement?.style?.setProperty('--mic-rms',(rms/100).toFixed(3));let meter=$('inputLevel');if(meter)meter.style.width=rms+'%';let bars=$('micBars');if(bars)bars.dataset.level=rms>25?'3':rms>8?'2':'1';if(!localRefs.length&&(!hasRemoteRecog()||!navigator.onLine))return;let data=new Float32Array(input);chunks.push(data);count+=data.length;if(count>=limit){let all=new Float32Array(count),pos=0,peak=0;for(let a of chunks){all.set(a,pos);pos+=a.length}for(let i=0;i<all.length;i+=64){let av=Math.abs(all[i]);if(av>peak)peak=av}chunks=[];count=0;if(peak<0.002)return;let sampleAt=Date.now();if(!busy)processSample(all,ctx.sampleRate,current,sampleAt)}};
  previousTrack=track;playing=false;track={title:'Listening for music',artist:'Waiting for a match',album:'Live session',lines:[],pending:true};elapsed=0;lastTick=Date.now();page='live';render();
  }catch(e){stageNote=window.Capacitor?.isNativePlatform?.()?'Microphone access was denied. Allow Microphone in App Settings and tap Start listening.':'Microphone access was unavailable. Check browser permissions.';stopListening(false)}finally{starting=false}
 }
-function stopListening(){listening=false;busy=false;generation++;document.documentElement?.style?.setProperty('--mic-rms','0');if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(ctx)ctx.close().catch(()=>{});ctx=null;candidate='';hits=0;matchHint='';syncWakeLock();if(track.pending){track=previousTrack||idleTrack;playing=false;elapsed=0;lastTick=Date.now()}if(page==='live')render()}
+function stopListening(){listening=false;busy=false;generation++;document.documentElement?.style?.setProperty('--mic-rms','0');if(procNode){try{procNode.disconnect()}catch{}procNode=null}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(ctx)ctx.close().catch(()=>{});ctx=null;candidate='';hits=0;matchHint='';syncWakeLock();if(track.pending){track=previousTrack||idleTrack;playing=false;elapsed=0;lastTick=Date.now()}if(page==='live')render()}
 function wav(samples,rate){
  let target=16000,ratio=rate/target,len=Math.floor(samples.length/ratio),buf=new ArrayBuffer(44+len*2),v=new DataView(buf);
  const str=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
@@ -504,11 +504,11 @@ async function processSample(samples,rate,gen,sampleAt=Date.now()){
  finally{busy=false}
 }
 function acceptMatch(m,sampleAt=Date.now()){
- let minScore=artists.length?(matchesPreferredArtist(m?.artist)?70:92):80;
+ let minScore=artists.length?(matchesPreferredArtist(m?.artist)?70:92):55;
  if(!m||!m.title||!Number.isFinite(Number(m.score))||Number(m.score)<minScore){candidate='';hits=0;matchHint='unsure';updateSyncUI();return}
  let k=key(m),alreadyLocked=key(track)===k&&!track.pending;
  hits=candidate===k?hits+1:(alreadyLocked?2:1);candidate=k;
- if(!alreadyLocked&&hits===1){matchHint='checking';updateSyncUI();return}
+ if(!alreadyLocked&&hits===1){matchHint='checking';if(track.pending){track.artist='Confirming: '+m.title;if(page==='live')updateSyncUI()}else updateSyncUI();return}
  matchHint='';
  let latency=sampleAt?Math.max(0,(Date.now()-sampleAt)/1000):0;
  let hasPos=m.position!==null&&m.position!==undefined&&Number.isFinite(Number(m.position));
