@@ -261,3 +261,17 @@ test('predictSetlistFor populates setlist from /api/predict-setlist',async()=>{
  await a.run("predictSetlistFor('Coldplay')");
  assert.deepEqual(plain(a.run('setlist.map(s=>s.title)')),['Yellow','Fix You']);
 });
+test('4D lyric sweep progress clamps accurately across start, mid, end, fast lines, long gaps, and last line',()=>{
+ const a=app();
+ assert.equal(a.run('lyricSweepProgress([[10,"A"],[14,"B"]],0,10)'),0);
+ assert.equal(a.run('lyricSweepProgress([[10,"A"],[14,"B"]],0,12)'),50);
+ assert.equal(a.run('lyricSweepProgress([[10,"A"],[14,"B"]],0,14)'),100);
+ assert.equal(a.run('lyricSweepProgress([[10,"A"],[14,"B"]],0,16)'),100);
+ assert.equal(a.run('lyricSweepProgress([[10,"Fast"],[10.4,"Next"]],0,10.4)'),50);
+ assert.equal(a.run('lyricSweepProgress([[10,"Same"],[10,"Next"]],0,10.4)'),50);
+ assert.equal(a.run('lyricSweepProgress([[10,"Hold"],[40,"After"]],0,14)'),50);
+ assert.equal(a.run('lyricSweepProgress([[20,"End"]],0,22)'),50);
+ assert.equal(a.run('lyricSweepProgress([[10,"A"]],-1,5)'),0);
+ assert.equal(a.run('lyricSweepProgress([[10,"A"]],0,8)'),0);
+ assert.equal(a.run('lyricSweepProgress([[10,"A"]],0,NaN)'),0);
+});

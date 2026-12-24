@@ -273,9 +273,18 @@ function live(){
  document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>playSetlistAt(+b.dataset.jump,true));
  $('sessionBtn').onclick=()=>session?finishSession():sessionStartDirect();
  if($('activeSessionName'))$('activeSessionName').onchange=e=>{let v=e.target.value.trim();if(v&&session){session.name=v;save('active-session',session)}};
- document.querySelectorAll('.lyric-line').forEach(b=>b.onclick=()=>{let idx=+b.dataset.index;manualScrollUntil=0;if(listening){let nextOff=Math.round((lines[idx][0]-elapsed)*10)/10;if(nextOff===0)delete offsets[key(track)];else offsets[key(track)]=nextOff;save('offsets',offsets);updateSyncUI();updateLyrics()}else{elapsed=Math.max(0,lines[idx][0]-getOffset(track));lastTick=Date.now();updateLyrics()}});
+ document.querySelectorAll('.lyric-line').forEach(b=>b.onclick=()=>{let idx=+b.dataset.index;manualScrollUntil=0;lastSyncSec=-1;if(listening){let nextOff=Math.round((lines[idx][0]-elapsed-LYRIC_LEAD)*10)/10;if(nextOff===0)delete offsets[key(track)];else offsets[key(track)]=nextOff;save('offsets',offsets);updateSyncUI();updateLyrics()}else{elapsed=Math.max(0,lines[idx][0]-getOffset(track)-LYRIC_LEAD);lastTick=Date.now();updateLyrics()}});
  lastLyricIdx=-2;lastSyncSec=-1;
  updateLyrics();
+}
+function lyricSweepProgress(lines,idx,effective){
+ if(!Array.isArray(lines)||idx<0||!lines[idx]||!Number.isFinite(effective))return 0;
+ let start=Number(lines[idx][0]);
+ if(!Number.isFinite(start))return 0;
+ let rawNext=lines[idx+1]?Number(lines[idx+1][0]):start+4;
+ let nextStart=Number.isFinite(rawNext)?rawNext:start+4;
+ let dur=Math.max(0.8,Math.min(8,nextStart-start));
+ return Math.round(Math.max(0,Math.min(100,((effective-start)/dur)*100))*10)/10;
 }
 function updateLyrics(){
  if(page!=='live')return;
@@ -283,13 +292,22 @@ function updateLyrics(){
  for(let i=0;i<lines.length;i++)if(effective>=lines[i][0])idx=i;
  if(idx!==lastLyricIdx){
   lastLyricIdx=idx;
-  document.querySelectorAll('.lyric-line').forEach((el,i)=>{el.classList.toggle('past',i<idx);el.classList.toggle('active',i===idx);el.classList.toggle('next',i===idx+1);if(i===idx)el.setAttribute('aria-current','true');else el.removeAttribute('aria-current')});
+  document.querySelectorAll('.lyric-line').forEach((el,i)=>{
+   let d=Math.abs(i-idx);
+   el.classList.toggle('past',i<idx);el.classList.toggle('active',i===idx);el.classList.toggle('next',i===idx+1);
+   el.classList.toggle('dist-1',d===1);el.classList.toggle('dist-far',d>=2);
+   if(i===idx)el.setAttribute('aria-current','true');else{el.removeAttribute('aria-current');el.style?.removeProperty?.('--p')}
+  });
   let body=$('lyricBody'),active=body?.querySelector('.active');
   if(body&&active&&Date.now()>manualScrollUntil&&body.scrollHeight>body.clientHeight){
    let top=(active.getBoundingClientRect&&body.getBoundingClientRect)?((body.scrollTop||0)+active.getBoundingClientRect().top-body.getBoundingClientRect().top):(active.offsetTop-(body.offsetTop||0));
    programmaticScrollUntil=Date.now()+150;
    body.scrollTo({top:Math.max(0,top-body.clientHeight*.35),behavior:'auto'});
   }
+ }
+ if(idx>=0){
+  let activeEl=document.querySelector?.('.lyric-line.active');
+  if(activeEl?.style?.setProperty)activeEl.style.setProperty('--p',lyricSweepProgress(lines,idx,effective).toFixed(1)+'%');
  }
  let sec=Math.floor(effective);
  if(sec!==lastSyncSec){
