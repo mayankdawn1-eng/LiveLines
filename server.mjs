@@ -8,7 +8,7 @@ const {ACR_HOST,ACR_ACCESS_KEY,ACR_ACCESS_SECRET,GEMINI_API_KEY,OPENROUTER_API_K
 const acrHostValid=!ACR_HOST||/^[a-z0-9.-]+$/i.test(ACR_HOST);
 const configured=Boolean((ACR_HOST&&acrHostValid&&ACR_ACCESS_KEY&&ACR_ACCESS_SECRET)||process.env.AUDD_API_TOKEN||GEMINI_API_KEY);
 const allowedOrigins=new Set((ALLOWED_ORIGINS||'').split(',').map(s=>s.trim()).filter(Boolean));
-const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json'};
+const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.json':'application/json','.webmanifest':'application/manifest+json'};
 const secHeaders={'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Permissions-Policy':'microphone=(self), geolocation=(), camera=()','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https://*.mzstatic.com data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"};
 const rateBuckets=new Map();
 const cleanText=(v,max=150)=>String(v??'').replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,max);
@@ -183,7 +183,7 @@ http.createServer(async(req,res)=>{
   }catch{return json(res,502,{error:'Recognition service is unavailable.'},req)}
  }
  if(req.method!=='GET')return json(res,405,{error:'Method not allowed'},req);
- const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/fingerprint.js':'fingerprint.js','/fingerprint-worker.js':'fingerprint-worker.js','/local-catalog.js':'local-catalog.js','/style.css':'style.css','/cover.svg':'cover.svg','/icon.svg':'icon.svg','/favicon.ico':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
+ const files={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/fingerprint.js':'fingerprint.js','/fingerprint-worker.js':'fingerprint-worker.js','/local-catalog.js':'local-catalog.js','/style.css':'style.css','/cover.svg':'cover.svg','/icon.svg':'icon.svg','/logo.png':'logo.png','/favicon.ico':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
  const file=files[url.pathname];if(!file)return json(res,404,{error:'Not found'},req);
  try{res.writeHead(200,{'Content-Type':types[path.extname(file)]||'text/plain',...secHeaders});res.end(await readFile(path.join(root,file)))}catch{json(res,404,{error:'Not found'},req)}
 }).listen(Number(process.env.PORT||8765),process.env.HOST||'127.0.0.1',()=>console.log('LiveLines running at http://localhost:'+(process.env.PORT||8765)));
