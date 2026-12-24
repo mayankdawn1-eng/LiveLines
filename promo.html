@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LiveLines — 15s Motion Graphics Promo</title>
+<style>
+  :root {
+    --bg: #000000;
+    --surface: #1c1c1e;
+    --accent: #fc3c44;
+    --accent-soft: rgba(252, 60, 68, 0.22);
+    --text: #ffffff;
+    --muted: rgba(245, 245, 247, 0.62);
+    --line: rgba(255, 255, 255, 0.12);
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --ease-pop: cubic-bezier(0.22, 1.35, 0.36, 1);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    min-height: 100vh;
+    background: #070709;
+    color: var(--text);
+    font-family: var(--font);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 20px;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  /* Outer preview chrome */
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: rgba(28, 28, 30, 0.88);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    backdrop-filter: blur(18px);
+    z-index: 20;
+    transition: opacity 0.25s ease;
+  }
+  body.clean-record .toolbar,
+  body.clean-record .hint {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .tb-btn {
+    border: 0;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.82);
+    font: 600 12px/1 var(--font);
+    padding: 8px 13px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.18s ease, color 0.18s ease;
+  }
+  .tb-btn:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+  .tb-btn.active { background: var(--accent); color: #fff; }
+  .tb-sep { width: 1px; height: 18px; background: var(--line); margin: 0 2px; }
+  .tb-time {
+    font: 600 12px/1 var(--font);
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    min-width: 72px;
+    text-align: center;
+  }
+
+  /* Stage viewport (16:9 default or 9:16 vertical) */
+  .stage-wrap {
+    position: relative;
+    width: min(960px, 94vw);
+    aspect-ratio: 16 / 9;
+    border-radius: 24px;
+    overflow: hidden;
+    background: #000;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 32px 100px rgba(0, 0, 0, 0.85), 0 0 80px rgba(252, 60, 68, 0.08);
+    container-type: inline-size;
+    transition: width 0.45s var(--ease-out), aspect-ratio 0.45s var(--ease-out);
+  }
+  .stage-wrap.portrait {
+    width: min(390px, 88vw);
+    aspect-ratio: 9 / 16;
+  }
+
+  /* Subtle ambient glow & grain */
+  .glow {
+    position: absolute;
+    inset: -20%;
+    background:
+      radial-gradient(circle at 50% 50%, rgba(252, 60, 68, 0.34), transparent 44%),
+      radial-gradient(circle at 75% 30%, rgba(255, 118, 92, 0.18), transparent 40%);
+    filter: blur(55px);
+    opacity: 0.25;
+    transform: scale(0.95);
+    transition: opacity 0.8s var(--ease-out), transform 1.2s var(--ease-out), background 0.8s ease;
+    pointer-events: none;
+  }
+  .stage-wrap[data-scene="1"] .glow { opacity: 0.45; transform: scale(1.05); }
+  .stage-wrap[data-scene="2"] .glow { opacity: 0.72; transform: scale(1.12); }
+  .stage-wrap[data-scene="3"] .glow { opacity: 0.62; transform: scale(1.08); }
+  .stage-wrap[data-scene="4"] .glow { opacity: 0.14; transform: scale(0.9); }
+  .stage-wrap[data-scene="5"] .glow { opacity: 0.55; transform: scale(1.15); }
+  .stage-wrap[data-scene="6"] .glow { opacity: 0.78; transform: scale(1.18); }
+
+  /* Scenes */
+  .scene {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 7%;
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(1.04);
+    transition: opacity 0.32s ease, transform 0.55s var(--ease-out);
+  }
+  .scene.active {
+    opacity: 1;
+    pointer-events: auto;
+    transform: scale(1);
+  }
+
+  /* Progress rail along bottom of video */
+  .progress-rail {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 3px;
+    background: rgba(255, 255, 255, 0.08);
+    z-index: 15;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #ff6b72, var(--accent), #fff);
+    transition: width 0.06s linear;
+  }
+
+  /* Corner watermark during middle scenes */
+  .wm {
+    position: absolute;
+    top: 22px;
+    left: 24px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 700 13px/1 var(--font);
+    letter-spacing: -0.02em;
+    color: rgba(255, 255, 255, 0.86);
+    opacity: 0;
+    transition: opacity 0.35s ease;
+    z-index: 12;
+  }
+  .stage-wrap[data-scene="2"] .wm,
+  .stage-wrap[data-scene="3"] .wm,
+  .stage-wrap[data-scene="4"] .wm { opacity: 1; }
+  .wm svg { width: 22px; height: 22px; border-radius: 6px; }
+
+  /* Scene 1: Kinetic Hook */
+  .pulse-ring {
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    background: var(--accent);
+    box-shadow: 0 0 0 0 rgba(252, 60, 68, 0.7);
+    margin-bottom: 24px;
+  }
+  .scene.active .pulse-ring {
+    animation: beatPulse 0.9s var(--ease-out) infinite;
+  }
+  @keyframes beatPulse {
+    0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(252, 60, 68, 0.7); }
+    70% { transform: scale(1.25); box-shadow: 0 0 0 36px rgba(252, 60, 68, 0); }
+    100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(252, 60, 68, 0); }
+  }
+  .kinetic-line {
+    overflow: hidden;
+    text-align: center;
+  }
+  .kinetic-line span {
+    display: inline-block;
+    font-size: clamp(28px, 7.2cqw, 68px);
+    font-weight: 800;
+    letter-spacing: -0.048em;
+    line-height: 1.02;
+    transform: translateY(115%);
+    opacity: 0;
+  }
+  .scene.active .kinetic-line span {
+    animation: slideUp 0.65s var(--ease-out) forwards;
+    animation-delay: var(--d, 0s);
+  }
+  .kinetic-line .red { color: var(--accent); }
+  @keyframes slideUp {
+    to { transform: translateY(0); opacity: 1; }
+  }
+
+  /* Scene 2: Live Soundwave + Instant Lock */
+  .s2-layout {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6cqw;
+    width: 100%;
+  }
+  .stage-wrap.portrait .s2-layout {
+    flex-direction: column;
+    gap: 28px;
+    text-align: center;
+  }
+  .wave-stack {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 110px;
+  }
+  .wave-bar {
+    width: 8px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #fff, var(--accent));
+    height: 18px;
+  }
+  .scene.active .wave-bar {
+    animation: eq 0.65s ease-in-out infinite alternate;
+    animation-delay: var(--d, 0s);
+  }
+  @keyframes eq {
+    from { height: 18px; opacity: 0.45; }
+    to { height: var(--h, 92px); opacity: 1; }
+  }
+  .s2-copy h2 {
+    font-size: clamp(24px, 5.2cqw, 48px);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 1.04;
+    margin-bottom: 10px;
+  }
+  .s2-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    background: rgba(252, 60, 68, 0.16);
+    border: 1px solid rgba(252, 60, 68, 0.45);
+    color: #fff;
+    font: 700 13px/1 var(--font);
+    letter-spacing: -0.01em;
+    opacity: 0;
+    transform: translateY(10px) scale(0.95);
+  }
+  .scene.active .s2-badge {
+    animation: popIn 0.45s var(--ease-pop) 0.55s forwards;
+  }
+  .s2-badge i {
+    width: 8px; height: 8px; border-radius: 999px; background: var(--accent);
+  }
+  @keyframes popIn {
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  /* Scene 3: Phone Mockup with Synced Lyrics */
+  .s3-layout {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5cqw;
+    width: 100%;
+    height: 100%;
+  }
+  .stage-wrap.portrait .s3-layout {
+    flex-direction: column;
+    gap: 18px;
+  }
+  .phone {
+    position: relative;
+    width: min(260px, 34cqw);
+    aspect-ratio: 9 / 19;
+    background: #000;
+    border-radius: 34px;
+    border: 6px solid #262629;
+    padding: 16px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 28px 60px rgba(0, 0, 0, 0.9), 0 0 40px rgba(252, 60, 68, 0.22);
+    overflow: hidden;
+    transform: translateY(32px) rotate(-3deg);
+    opacity: 0;
+  }
+  .stage-wrap.portrait .phone {
+    width: min(260px, 68cqw);
+    transform: translateY(24px);
+  }
+  .scene.active .phone {
+    animation: phoneRise 0.8s var(--ease-out) forwards;
+  }
+  @keyframes phoneRise {
+    to { transform: translateY(0) rotate(0deg); opacity: 1; }
+  }
+  .phone-notch {
+    width: 64px; height: 14px; border-radius: 999px;
+    background: #141416; align-self: center; margin-bottom: 4px;
+  }
+  .phone-head {
+    display: flex; align-items: center; gap: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .phone-art {
+    width: 34px; height: 34px; border-radius: 8px;
+    background: linear-gradient(135deg, #fc3c44, #ff9f43);
+    flex-shrink: 0;
+  }
+  .phone-meta strong { display: block; font-size: 12px; letter-spacing: -0.02em; }
+  .phone-meta small { display: block; font-size: 10px; color: var(--muted); }
+  .mock-lyrics {
+    display: flex; flex-direction: column; gap: 10px;
+    margin-top: 8px;
+  }
+  .ml {
+    position: relative;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.22;
+    padding: 5px 8px 8px 12px;
+    border-radius: 8px;
+    color: rgba(245, 245, 247, 0.42);
+  }
+  .ml.next { color: rgba(245, 245, 247, 0.68); }
+  .ml.far { color: rgba(245, 245, 247, 0.34); }
+  .ml.now {
+    color: #fff;
+    background: rgba(252, 60, 68, 0.1);
+    text-shadow: 0 0 18px rgba(252, 60, 68, 0.38);
+  }
+  .ml.now::before {
+    content: "";
+    position: absolute; left: 0; top: 8px; bottom: 10px; width: 3px;
+    border-radius: 999px; background: var(--accent);
+  }
+  .ml.now::after {
+    content: "";
+    position: absolute; left: 12px; right: 10px; bottom: 3px; height: 2px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent) var(--lp, 0%), rgba(255,255,255,0.16) var(--lp, 0%));
+  }
+  .phone-dock {
+    margin-top: auto;
+    height: 30px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex; align-items: center; justify-content: space-around;
+    font-size: 9px; color: var(--muted); font-weight: 600;
+  }
+  .phone-dock .on { color: var(--accent); }
+  .s3-copy h2 {
+    font-size: clamp(22px, 4.6cqw, 44px);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 1.05;
+  }
+  .s3-copy p {
+    margin-top: 10px;
+    color: var(--muted);
+    font-size: clamp(13px, 2.2cqw, 18px);
+    max-width: 28ch;
+    line-height: 1.4;
+  }
+  .stage-wrap.portrait .s3-copy { text-align: center; }
+
+  /* Scene 4: Concert Mode Snap */
+  .concert-pill {
+    font: 700 12px/1 var(--font);
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--accent);
+    margin-bottom: 18px;
+  }
+  .concert-lyric {
+    position: relative;
+    font-size: clamp(24px, 5.8cqw, 56px);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 1.1;
+    padding: 10px 12px 16px 22px;
+    max-width: 18ch;
+    text-align: left;
+    color: #fff;
+    text-shadow: 0 0 28px rgba(252, 60, 68, 0.35);
+  }
+  .concert-lyric::before {
+    content: "";
+    position: absolute; left: 0; top: 14px; bottom: 18px; width: 4px;
+    border-radius: 999px; background: var(--accent);
+  }
+  .concert-lyric::after {
+    content: "";
+    position: absolute; left: 22px; right: 12px; bottom: 0; height: 3px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent) var(--cp, 0%), rgba(255,255,255,0.16) var(--cp, 0%));
+  }
+  .concert-sub {
+    margin-top: 22px;
+    font-size: clamp(12px, 2cqw, 16px);
+    color: rgba(245, 245, 247, 0.45);
+    font-weight: 600;
+  }
+
+  /* Scene 5: Rapid Beat Cuts */
+  .beat-word {
+    font-size: clamp(42px, 12cqw, 118px);
+    font-weight: 900;
+    letter-spacing: -0.055em;
+    line-height: 0.96;
+    text-align: center;
+    transform: scale(0.84);
+    opacity: 0;
+    transition: transform 0.22s var(--ease-pop), opacity 0.14s ease, color 0.15s ease;
+  }
+  .beat-word.show {
+    transform: scale(1);
+    opacity: 1;
+  }
+  .beat-word.accent { color: var(--accent); }
+
+  /* Scene 6: Final CTA */
+  .cta-logo {
+    width: clamp(68px, 12cqw, 96px);
+    height: clamp(68px, 12cqw, 96px);
+    border-radius: 22px;
+    box-shadow: 0 20px 50px rgba(252, 60, 68, 0.34);
+    margin-bottom: 20px;
+    transform: scale(0.75);
+    opacity: 0;
+  }
+  .scene.active .cta-logo {
+    animation: popIn 0.6s var(--ease-pop) forwards;
+  }
+  .cta-title {
+    font-size: clamp(32px, 7.2cqw, 66px);
+    font-weight: 900;
+    letter-spacing: -0.05em;
+    line-height: 1;
+  }
+  .cta-sub {
+    margin-top: 10px;
+    font-size: clamp(13px, 2.3cqw, 20px);
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .cta-pill {
+    margin-top: 22px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 22px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font: 700 14px/1 var(--font);
+    box-shadow: 0 10px 30px rgba(252, 60, 68, 0.4);
+  }
+  .cta-url {
+    margin-top: 14px;
+    font: 600 12px/1 var(--font);
+    color: rgba(255, 255, 255, 0.55);
+    letter-spacing: 0.01em;
+  }
+
+  .hint {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.45);
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <button class="tb-btn active" id="playPauseBtn">Pause</button>
+  <button class="tb-btn" id="replayBtn">Replay</button>
+  <div class="tb-sep"></div>
+  <button class="tb-btn active" id="mode169">16:9 GitHub/X</button>
+  <button class="tb-btn" id="mode916">9:16 Reels/Shorts</button>
+  <div class="tb-sep"></div>
+  <span class="tb-time" id="timeReadout">0.0 / 15.0s</span>
+  <div class="tb-sep"></div>
+  <button class="tb-btn" id="cleanBtn" title="Press H to toggle">Hide UI (H)</button>
+</div>
+
+<div class="stage-wrap" id="stage" data-scene="1">
+  <div class="glow"></div>
+
+  <!-- Watermark -->
+  <div class="wm">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+      <rect width="512" height="512" rx="116" fill="#0d0d0f"/>
+      <path d="M96 254 C140 144, 198 144, 240 252 C282 360, 344 358, 416 234" fill="none" stroke="#fc3c44" stroke-width="52" stroke-linecap="round"/>
+      <path d="M138 292 C188 216, 266 216, 336 286" fill="none" stroke="#ffffff" stroke-width="24" stroke-linecap="round" opacity="0.9"/>
+      <circle cx="416" cy="234" r="18" fill="#ffffff"/>
+    </svg>
+    LiveLines
+  </div>
+
+  <!-- Scene 1: 0.0 - 2.4s -->
+  <section class="scene active" id="s1">
+    <div class="pulse-ring"></div>
+    <div class="kinetic-line"><span style="--d:0.08s">Ever lose the song</span></div>
+    <div class="kinetic-line"><span class="red" style="--d:0.28s">mid-concert?</span></div>
+  </section>
+
+  <!-- Scene 2: 2.4 - 5.0s -->
+  <section class="scene" id="s2">
+    <div class="s2-layout">
+      <div class="wave-stack" aria-hidden="true">
+        <div class="wave-bar" style="--h:42px;--d:0.0s"></div>
+        <div class="wave-bar" style="--h:88px;--d:0.1s"></div>
+        <div class="wave-bar" style="--h:64px;--d:0.2s"></div>
+        <div class="wave-bar" style="--h:106px;--d:0.05s"></div>
+        <div class="wave-bar" style="--h:76px;--d:0.18s"></div>
+        <div class="wave-bar" style="--h:94px;--d:0.12s"></div>
+        <div class="wave-bar" style="--h:48px;--d:0.24s"></div>
+      </div>
+      <div class="s2-copy">
+        <h2>Tap once.<br>Locked in.</h2>
+        <div class="s2-badge"><i></i>Live Match · Syncing Lyrics</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Scene 3: 5.0 - 8.6s -->
+  <section class="scene" id="s3">
+    <div class="s3-layout">
+      <div class="phone">
+        <div class="phone-notch"></div>
+        <div class="phone-head">
+          <div class="phone-art"></div>
+          <div class="phone-meta">
+            <strong>Midnight Encore</strong>
+            <small>Live Match · On time</small>
+          </div>
+        </div>
+        <div class="mock-lyrics">
+          <div class="ml">Lights drop low across the crowd</div>
+          <div class="ml now" id="mockActive">Every chorus hits so loud</div>
+          <div class="ml next">Hands up high against the red</div>
+          <div class="ml far">Never miss the line ahead</div>
+        </div>
+        <div class="phone-dock">
+          <span class="on">Live</span><span>Recaps</span><span>Library</span><span>Settings</span>
+        </div>
+      </div>
+      <div class="s3-copy">
+        <h2>4D Red-Light<br>Studio Lyrics.</h2>
+        <p>High-contrast OLED readability with smooth real-time progress and tap-to-resync.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Scene 4: 8.6 - 10.6s -->
+  <section class="scene" id="s4">
+    <div class="concert-pill">● Pure OLED Concert Mode</div>
+    <div class="concert-lyric" id="concertLyric">Zero glare.<br>Just the music.</div>
+    <div class="concert-sub">Built for dark venues and bright stages.</div>
+  </section>
+
+  <!-- Scene 5: 10.6 - 12.8s -->
+  <section class="scene" id="s5">
+    <div class="beat-word" id="beatWord">Free.</div>
+  </section>
+
+  <!-- Scene 6: 12.8 - 15.0s -->
+  <section class="scene" id="s6">
+    <svg class="cta-logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+      <defs>
+        <linearGradient id="cbg" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#141416"/>
+          <stop offset="100%" stop-color="#000000"/>
+        </linearGradient>
+        <linearGradient id="cw" x1="0" y1="0" x2="1" y2="0.2">
+          <stop offset="0%" stop-color="#ff6b72"/>
+          <stop offset="50%" stop-color="#fc3c44"/>
+          <stop offset="100%" stop-color="#ffffff"/>
+        </linearGradient>
+      </defs>
+      <rect width="512" height="512" rx="116" fill="url(#cbg)"/>
+      <rect x="6" y="6" width="500" height="500" rx="112" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="4"/>
+      <path d="M96 254 C140 144, 198 144, 240 252 C282 360, 344 358, 416 234" fill="none" stroke="#fc3c44" stroke-width="64" stroke-linecap="round" opacity="0.22"/>
+      <path d="M96 254 C140 144, 198 144, 240 252 C282 360, 344 358, 416 234" fill="none" stroke="url(#cw)" stroke-width="42" stroke-linecap="round"/>
+      <path d="M138 292 C188 216, 266 216, 336 286" fill="none" stroke="#ffffff" stroke-width="20" stroke-linecap="round" opacity="0.9"/>
+      <circle cx="416" cy="234" r="14" fill="#ffffff"/>
+    </svg>
+    <div class="cta-title">LiveLines.</div>
+    <div class="cta-sub">Live song ID &amp; synced lyrics for concerts</div>
+    <div class="cta-pill">★ Star it on GitHub</div>
+    <div class="cta-url">mayankdawn1-eng.github.io/LiveLines</div>
+  </section>
+
+  <div class="progress-rail"><div class="progress-fill" id="progressFill"></div></div>
+</div>
+
+<p class="hint">Press <strong>Space</strong> to play/pause · <strong>R</strong> to replay · <strong>H</strong> to hide UI for clean 60fps recording</p>
+
+<script>
+const DURATION = 15.0;
+const SCENES = [
+  { id: 1, start: 0.0,  end: 2.4 },
+  { id: 2, start: 2.4,  end: 5.0 },
+  { id: 3, start: 5.0,  end: 8.6 },
+  { id: 4, start: 8.6,  end: 10.6 },
+  { id: 5, start: 10.6, end: 12.8 },
+  { id: 6, start: 12.8, end: 15.0 }
+];
+const BEATS = [
+  { t: 10.6, text: 'Free.', accent: false },
+  { t: 11.15, text: 'Open Source.', accent: true },
+  { t: 11.7, text: 'No Ads.', accent: false },
+  { t: 12.25, text: 'Web + Android.', accent: true }
+];
+
+let t = 0, playing = true, last = performance.now(), lastScene = -1, lastBeat = '';
+
+const stage = document.getElementById('stage');
+const progressFill = document.getElementById('progressFill');
+const timeReadout = document.getElementById('timeReadout');
+const playPauseBtn = document.getElementById('playPauseBtn');
+const mockActive = document.getElementById('mockActive');
+const concertLyric = document.getElementById('concertLyric');
+const beatWord = document.getElementById('beatWord');
+
+function render(nowT) {
+  const s = SCENES.find(x => nowT >= x.start && nowT < x.end) || SCENES[SCENES.length - 1];
+  if (s.id !== lastScene) {
+    lastScene = s.id;
+    stage.dataset.scene = String(s.id);
+    SCENES.forEach(x => document.getElementById('s' + x.id).classList.toggle('active', x.id === s.id));
+  }
+  if (s.id === 3) {
+    const p = Math.max(0, Math.min(100, ((nowT - 5.2) / 3.0) * 100));
+    mockActive.style.setProperty('--lp', p.toFixed(1) + '%');
+  }
+  if (s.id === 4) {
+    const p = Math.max(0, Math.min(100, ((nowT - 8.75) / 1.65) * 100));
+    concertLyric.style.setProperty('--cp', p.toFixed(1) + '%');
+  }
+  if (s.id === 5) {
+    const b = [...BEATS].reverse().find(x => nowT >= x.t) || BEATS[0];
+    if (b.text !== lastBeat) {
+      lastBeat = b.text;
+      beatWord.classList.remove('show');
+      void beatWord.offsetWidth;
+      beatWord.textContent = b.text;
+      beatWord.classList.toggle('accent', b.accent);
+      beatWord.classList.add('show');
+    }
+  } else {
+    lastBeat = '';
+  }
+  progressFill.style.width = ((nowT / DURATION) * 100).toFixed(2) + '%';
+  timeReadout.textContent = nowT.toFixed(1) + ' / 15.0s';
+}
+
+function loop(now) {
+  const dt = Math.max(0, (now - last) / 1000);
+  last = now;
+  if (playing) {
+    t += dt;
+    if (t >= DURATION) { t = 0; lastScene = -1; }
+    render(t);
+  }
+  requestAnimationFrame(loop);
+}
+
+playPauseBtn.onclick = () => {
+  playing = !playing;
+  playPauseBtn.textContent = playing ? 'Pause' : 'Play';
+  playPauseBtn.classList.toggle('active', playing);
+};
+document.getElementById('replayBtn').onclick = () => {
+  t = 0; lastScene = -1; playing = true;
+  playPauseBtn.textContent = 'Pause';
+  playPauseBtn.classList.add('active');
+  render(0);
+};
+document.getElementById('mode169').onclick = (e) => {
+  stage.classList.remove('portrait');
+  e.target.classList.add('active');
+  document.getElementById('mode916').classList.remove('active');
+};
+document.getElementById('mode916').onclick = (e) => {
+  stage.classList.add('portrait');
+  e.target.classList.add('active');
+  document.getElementById('mode169').classList.remove('active');
+};
+document.getElementById('cleanBtn').onclick = () => document.body.classList.toggle('clean-record');
+document.addEventListener('keydown', (e) => {
+  if (e.key === ' ') { e.preventDefault(); playPauseBtn.click(); }
+  else if (e.key.toLowerCase() === 'r') document.getElementById('replayBtn').click();
+  else if (e.key.toLowerCase() === 'h') document.body.classList.toggle('clean-record');
+});
+
+render(0);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -12,7 +12,8 @@
 </p>
 
 <p align="center">
-  <a href="https://mayankdawn1-eng.github.io/LiveLines/"><b>Live Website</b></a> ·
+  <a href="https://mayankdawn1-eng.github.io/LiveLines/"><b>Try Live Demo</b></a> ·
+  <a href="https://mayankdawn1-eng.github.io/LiveLines/promo.html"><b>15s Motion Promo</b></a> ·
   <a href="https://github.com/mayankdawn1-eng/LiveLines/releases/latest"><b>Download Android APK</b></a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#install-on-your-phone-0">iOS &amp; Android ($0)</a> ·
