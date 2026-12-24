@@ -128,7 +128,7 @@ test('safeHttpsUrl blocks CSS injection and non-HTTPS schemes',()=>{
  assert.equal(a.run("safeHttpsUrl('https://example.com/a.jpg')"),'https://example.com/a.jpg');
  assert.equal(a.run("safeHttpsUrl('http://example.com/a.jpg')"),null);
  assert.equal(a.run("safeHttpsUrl('https://x.com/a);background:url(y')"),null);
- assert.equal(a.run("safeArtUrl('javascript:alert(1)')"),'/cover.svg');
+ assert.equal(a.run("safeArtUrl('javascript:alert(1)')"),'./cover.svg');
 });
 test('prefs default to auto-listen on open and acceptMatch syncs setlistIndex',async()=>{
  const a=app(async()=>({ok:true,json:async()=>({match:{title:'Set Two',artist:'Band',score:95}})}));
@@ -300,4 +300,24 @@ test('server HTTP 503 without auth wording keeps listening',async()=>{
  await a.run('recognize(new Uint8Array(3200),1)');
  assert.equal(a.run('listening'),true);
  assert.equal(a.run('globalThis.__shown'),'');
+});
+test('ACR timing maps the matched sample endpoint to capture end',()=>{
+ const a=app();
+ assert.equal(a.run('acrPositionAtEnd({db_end_time_offset_ms:42000,sample_end_time_offset_ms:4000},5)'),43);
+ assert.equal(a.run('acrPositionAtEnd({db_begin_time_offset_ms:38000,sample_begin_time_offset_ms:0},5)'),43);
+ assert.equal(a.run('acrPositionAtEnd({play_offset_ms:38000},5)'),38);
+ assert.equal(a.run('acrPositionAtEnd({},5)'),null);
+});
+test('AudD timecode anchors the clip and missing timecodes remain unknown',()=>{
+ const a=app();
+ assert.equal(a.run('auddPositionAtEnd("01:12",5)'),77);
+ assert.equal(a.run('auddPositionAtEnd("01:02:03",5)'),3728);
+ assert.equal(a.run('auddPositionAtEnd(null,5)'),null);
+});
+test('delayed recognition advances from capture end, including on re-sync',()=>{
+ const a=app();
+ a.run("listening=true;track={title:'Listening',artist:'',pending:true};let capture=Date.now()-2000;acceptMatch({title:'Song',artist:'Band',score:95,position:43},capture);acceptMatch({title:'Song',artist:'Band',score:95,position:43},capture)");
+ assert.ok(Math.abs(a.run('elapsed')-45)<0.2);
+ a.run("elapsed=10;acceptMatch({title:'Song',artist:'Band',score:95,position:43},capture)");
+ assert.ok(Math.abs(a.run('elapsed')-45)<0.2);
 });
