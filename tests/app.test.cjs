@@ -275,3 +275,29 @@ test('4D lyric sweep progress clamps accurately across start, mid, end, fast lin
  assert.equal(a.run('lyricSweepProgress([[10,"A"]],0,8)'),0);
  assert.equal(a.run('lyricSweepProgress([[10,"A"]],0,NaN)'),0);
 });
+test('advancePlayback clamps negative dt so clock steps backward cannot rewind elapsed',()=>{
+ const a=app();
+ a.run('track={title:"T",artist:"A",saved:true,lines:[[0,"One"],[30,"Two"]]};playing=true;listening=false;elapsed=12;lastTick=Date.now()+10000;advancePlayback()');
+ assert.equal(a.run('elapsed'),12);
+});
+test('static ACRCloud HTTP 500 keeps listening while code 3001 opens apiKeyModal',async()=>{
+ const a=app();
+ a.run('globalThis.__shown="";location.hostname="mayankdawn1-eng.github.io";location.protocol="https:";apiKeyModal=(t)=>{globalThis.__shown=t};stopListening=()=>{listening=false};TextEncoder=class{encode(s){return new Uint8Array([...s].map(c=>c.charCodeAt(0)))}};crypto={subtle:{importKey:async()=>({}),sign:async()=>new Uint8Array([1,2,3]).buffer}};FormData=class{append(){}};Blob=class{constructor(p){this.p=p}};btoa=()=>"sig";byok={provider:"acr",acrHost:"identify-ap-southeast-1.acrcloud.com",acrKey:"k",acrSecret:"s"};listening=true;generation=1');
+ a.run('fetch=async()=>({ok:false,status:500,text:async()=>JSON.stringify({status:{code:9999,msg:"transient"}})})');
+ await a.run('recognize(new Uint8Array(3200),1)');
+ assert.equal(a.run('listening'),true);
+ assert.equal(a.run('matchHint'),'unsure');
+ assert.equal(a.run('globalThis.__shown'),'');
+ a.run('fetch=async()=>({ok:false,status:401,text:async()=>JSON.stringify({status:{code:3001,msg:"bad key"}})})');
+ await a.run('recognize(new Uint8Array(3200),1)');
+ assert.equal(a.run('listening'),false);
+ assert.equal(a.run('globalThis.__shown'),'ACRCloud key error');
+});
+test('server HTTP 503 without auth wording keeps listening',async()=>{
+ const a=app();
+ a.run('globalThis.__shown="";apiKeyModal=(t)=>{globalThis.__shown=t};stopListening=()=>{listening=false};listening=true;generation=1');
+ a.run('fetch=async()=>({ok:false,status:503,text:async()=>JSON.stringify({error:"Service temporarily unavailable"})})');
+ await a.run('recognize(new Uint8Array(3200),1)');
+ assert.equal(a.run('listening'),true);
+ assert.equal(a.run('globalThis.__shown'),'');
+});

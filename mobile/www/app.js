@@ -254,7 +254,7 @@ function live(){
  if($('saveSessionBtn'))$('saveSessionBtn').onclick=()=>{if(!session){sessionStartDirect(track);return}let added=addToSession(track);$('saveSessionBtn').textContent=added?'Added ✓':'In session'};
  if($('saveArtistBtn'))$('saveArtistBtn').onclick=()=>{let added=addArtist(track.artist);$('saveArtistBtn').textContent=added?'Saved ✓':'Saved'};
  if($('streamsToggleBtn'))$('streamsToggleBtn').onclick=()=>{streamsOpen=!streamsOpen;live()};
- if($('previewToggle'))$('previewToggle').onclick=()=>{playing=!playing;lastTick=Date.now();syncWakeLock();$('previewToggle').innerHTML=icon(playing?'pause':'play');$('previewToggle').setAttribute('aria-pressed',String(playing))};
+ if($('previewToggle'))$('previewToggle').onclick=()=>{playing=!playing;lastTick=Date.now();syncWakeLock();scheduleTick();$('previewToggle').innerHTML=icon(playing?'pause':'play');$('previewToggle').setAttribute('aria-pressed',String(playing))};
  if($('addLyrics'))$('addLyrics').onclick=()=>{lyricsEditOpen=true;live()};
  if($('cancelLyricsBtn'))$('cancelLyricsBtn').onclick=()=>{lyricsEditOpen=false;live()};
  if($('saveLyricsBtn'))$('saveLyricsBtn').onclick=()=>{let parsed;try{parsed=parseTimedLyrics($('lyricInput').value)}catch(e){$('lyricInlineErr').textContent=e.message;return}lyrics[key(track)]=parsed.sort((a,b)=>a[0]-b[0]);save('lyrics',lyrics);lyricsEditOpen=false;render()};
@@ -273,9 +273,9 @@ function live(){
  document.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>playSetlistAt(+b.dataset.jump,true));
  $('sessionBtn').onclick=()=>session?finishSession():sessionStartDirect();
  if($('activeSessionName'))$('activeSessionName').onchange=e=>{let v=e.target.value.trim();if(v&&session){session.name=v;save('active-session',session)}};
- document.querySelectorAll('.lyric-line').forEach(b=>b.onclick=()=>{let idx=+b.dataset.index;manualScrollUntil=0;lastSyncSec=-1;if(listening){let nextOff=Math.round((lines[idx][0]-elapsed-LYRIC_LEAD)*10)/10;if(nextOff===0)delete offsets[key(track)];else offsets[key(track)]=nextOff;save('offsets',offsets);updateSyncUI();updateLyrics()}else{elapsed=Math.max(0,lines[idx][0]-getOffset(track)-LYRIC_LEAD);lastTick=Date.now();updateLyrics()}});
+ document.querySelectorAll('.lyric-line').forEach(b=>b.onclick=()=>{let idx=+b.dataset.index;manualScrollUntil=0;lastSyncSec=-1;if(listening){let prevOff=getOffset(track),rawOff=Math.round((lines[idx][0]-elapsed-LYRIC_LEAD)*10)/10,nextOff=Math.max(-15,Math.min(15,rawOff));if(nextOff===0)delete offsets[key(track)];else offsets[key(track)]=nextOff;save('offsets',offsets);if(rawOff!==nextOff)toast('Offset clamped to '+formatOffset(nextOff));else if(Math.abs(nextOff-prevOff)>3)toast('Synced '+formatOffset(nextOff)+' (use Reset to undo)');updateSyncUI();updateLyrics()}else{elapsed=Math.max(0,lines[idx][0]-getOffset(track)-LYRIC_LEAD);lastTick=Date.now();updateLyrics()}});
  lastLyricIdx=-2;lastSyncSec=-1;
- updateLyrics();
+ updateLyrics();scheduleTick();
 }
 function lyricSweepProgress(lines,idx,effective){
  if(!Array.isArray(lines)||idx<0||!lines[idx]||!Number.isFinite(effective))return 0;
@@ -286,6 +286,7 @@ function lyricSweepProgress(lines,idx,effective){
  let dur=Math.max(0.8,Math.min(8,nextStart-start));
  return Math.round(Math.max(0,Math.min(100,((effective-start)/dur)*100))*10)/10;
 }
+function prefersReducedMotion(){return typeof window!=='undefined'&&!!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches}
 function updateLyrics(){
  if(page!=='live')return;
  let lines=(lyrics[key(track)]?.length?lyrics[key(track)]:track.lines)||[], effective=Math.max(0,elapsed+getOffset(track)+LYRIC_LEAD), idx=-1;
@@ -305,7 +306,7 @@ function updateLyrics(){
    body.scrollTo({top:Math.max(0,top-body.clientHeight*.35),behavior:'auto'});
   }
  }
- if(idx>=0){
+ if(idx>=0&&!prefersReducedMotion()){
   let activeEl=document.querySelector?.('.lyric-line.active');
   if(activeEl?.style?.setProperty)activeEl.style.setProperty('--p',lyricSweepProgress(lines,idx,effective).toFixed(1)+'%');
  }
@@ -316,16 +317,21 @@ function updateLyrics(){
  }
 }
 function advancePlayback(){
- let now=Date.now(),dt=(now-lastTick)/1000;lastTick=now;
+ let now=Date.now(),dt=Math.max(0,(now-lastTick)/1000);lastTick=now;
  if(((track.demo||track.saved)&&playing&&!listening)||(!track.demo&&listening&&!track.pending)){
   elapsed+=dt;
   if(track.demo&&elapsed>=30)elapsed=0;
   let activeLines=lyrics[key(track)]?.length?lyrics[key(track)]:(track.lines||[]);
-  if(track.saved&&!listening&&elapsed>(activeLines.at(-1)?.[0]??0)+5){elapsed=0;playing=false;syncWakeLock();if(page==='live'&&$('previewToggle')){$('previewToggle').innerHTML=icon('play');$('previewToggle').setAttribute('aria-pressed','false')}}
+  if(track.saved&&!listening&&elapsed+getOffset(track)+LYRIC_LEAD>(activeLines.at(-1)?.[0]??0)+5){elapsed=0;playing=false;syncWakeLock();if(page==='live'&&$('previewToggle')){$('previewToggle').innerHTML=icon('play');$('previewToggle').setAttribute('aria-pressed','false')}}
   if(!document?.hidden)updateLyrics();
  }
 }
-setInterval(advancePlayback,60);
+let rafId=0;
+function scheduleTick(){
+ if(typeof requestAnimationFrame!=='function'||rafId||document?.hidden||(!playing&&!listening))return;
+ rafId=requestAnimationFrame(()=>{rafId=0;advancePlayback();if((playing||listening)&&!document?.hidden)scheduleTick()});
+}
+setInterval(()=>{if(document?.hidden||typeof requestAnimationFrame!=='function')advancePlayback()},250);
 function modal(title,body,actions=[]){
  let d=$('dialog');$('dialogContent').innerHTML='<div class="dialog-inner"><div class="dialog-head"><h2 class="section-title">'+esc(title)+'</h2><button class="icon-btn" id="closeDialog" aria-label="Close">'+icon('close')+'</button></div>'+body+'<div class="dialog-actions" id="dialogActions"></div></div>';
  $('closeDialog').onclick=()=>d.close();
@@ -388,7 +394,7 @@ function recapDetail(i){
  let picker=choices.length?'<label class="field">Quick pick from library<select id="recapPick"><option value="">Custom song…</option>'+choices.map((c,idx)=>'<option value="'+idx+'">'+esc(c.title)+' — '+esc(c.artist)+'</option>').join('')+'</select></label>':'';
  let addForm=addRecapOpen?'<div class="inline-panel">'+picker+'<label class="field">Song title<input id="recapSongTitle" maxlength="150"></label><label class="field">Artist<input id="recapSongArtist" maxlength="150"></label><p class="inline-error" id="recapAddErr" role="alert"></p><div class="pack-actions"><button class="primary" id="saveRecapSong">Add song</button><button class="soft" id="cancelRecapSong">Cancel</button></div></div>':'';
  $('content').innerHTML=heading('Concert recap','Your saved setlist.','<button class="soft" id="backRecaps">All recaps</button>')+
- '<section class="glass recap-hero"><p class="eyebrow">Your concert story</p><h2>'+esc(r.name)+'</h2>'+renameForm+'<p class="subtitle">'+r.tracks.length+' tracks · '+new Date(r.started).toLocaleDateString()+'</p><div class="spacer"></div><div class="recap-actions"><button class="primary" id="shareRecap">'+icon('share')+' Export share card</button><button class="soft" id="copyRecap">Copy setlist</button><button class="soft" id="addRecapSong">'+icon('plus')+' Add song</button><button class="soft" id="renameRecap">Rename</button><button class="soft" id="deleteRecap">Delete</button></div>'+addForm+'<p class="inline-error" id="recapHeroErr" role="alert"></p>'+(r.aiSummary?'<p class="status-note">'+esc(r.aiSummary)+'</p>':'')+'</section><div class="list">'+r.tracks.map((t,j)=>editRecapIdx===j?'<div class="inline-panel"><label class="field">Song title<input id="editTrackTitle" maxlength="150" value="'+esc(t.title)+'"></label><label class="field">Artist<input id="editTrackArtist" maxlength="150" value="'+esc(t.artist)+'"></label><p class="inline-error" id="editTrackErr" role="alert"></p><div class="pack-actions"><button class="primary" id="saveTrackEdit">Save</button><button class="soft" id="cancelTrackEdit">Cancel</button></div></div>':'<div class="list-item"><img src="'+esc(safeArtUrl(t.art))+'" alt=""><div class="grow"><h3>'+(j+1)+'. '+esc(t.title)+'</h3><p>'+esc(t.artist)+' · '+new Date(t.detected||r.started).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+'</p></div><button class="soft sync-btn" data-recapedit="'+j+'" aria-label="Edit track">Edit</button><button class="soft sync-btn" data-recapup="'+j+'"'+(j===0?' disabled':'')+' aria-label="Move up">↑</button><button class="soft sync-btn" data-recapdown="'+j+'"'+(j===r.tracks.length-1?' disabled':'')+' aria-label="Move down">↓</button><button class="soft sync-btn" data-recapdel="'+j+'" aria-label="Remove track">✕</button><a class="icon-btn" target="_blank" rel="noopener" href="https://open.spotify.com/search/'+encodeURIComponent(t.title+' '+t.artist)+'" aria-label="Open in Spotify">'+icon('external')+'</a></div>').join('')+'</div>';
+ '<section class="glass recap-hero"><p class="eyebrow">Your concert story</p><h2>'+esc(r.name)+'</h2>'+renameForm+'<p class="subtitle">'+r.tracks.length+' tracks · '+new Date(r.started).toLocaleDateString()+'</p><div class="spacer"></div><div class="recap-actions"><button class="primary" id="shareRecap">'+icon('share')+' Export share card</button><button class="soft" id="copyRecap">Copy setlist</button><button class="soft" id="addRecapSong">'+icon('plus')+' Add song</button><button class="soft" id="renameRecap">Rename</button><button class="soft" id="deleteRecap">Delete</button></div>'+addForm+'<p class="inline-error" id="recapHeroErr" role="alert"></p>'+(r.aiSummary?'<p class="status-note">'+esc(r.aiSummary)+'</p>':'')+'</section><div class="list">'+r.tracks.map((t,j)=>editRecapIdx===j?'<div class="inline-panel"><label class="field">Song title<input id="editTrackTitle" maxlength="150" value="'+esc(t.title)+'"></label><label class="field">Artist<input id="editTrackArtist" maxlength="150" value="'+esc(t.artist)+'"></label><p class="inline-error" id="editTrackErr" role="alert"></p><div class="pack-actions"><button class="primary" id="saveTrackEdit">Save</button><button class="soft" id="cancelTrackEdit">Cancel</button></div></div>':'<div class="list-item"><img src="'+esc(safeArtUrl(t.art))+'" alt=""><div class="grow"><h3>'+(j+1)+'. '+esc(t.title)+'</h3><p>'+esc(t.artist)+' · '+new Date(t.detected||r.started).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+'</p></div><div class="list-item-actions"><button class="soft sync-btn" data-recapedit="'+j+'" aria-label="Edit track">Edit</button><button class="soft sync-btn" data-recapup="'+j+'"'+(j===0?' disabled':'')+' aria-label="Move up">↑</button><button class="soft sync-btn" data-recapdown="'+j+'"'+(j===r.tracks.length-1?' disabled':'')+' aria-label="Move down">↓</button><button class="soft sync-btn" data-recapdel="'+j+'" aria-label="Remove track">✕</button><a class="icon-btn" target="_blank" rel="noopener" href="https://open.spotify.com/search/'+encodeURIComponent(t.title+' '+t.artist)+'" aria-label="Open in Spotify">'+icon('external')+'</a></div></div>').join('')+'</div>';
  $('backRecaps').onclick=()=>{renameRecapOpen=false;addRecapOpen=false;editRecapIdx=-1;recapsPage()};
  $('shareRecap').onclick=()=>shareCard(r);
  $('copyRecap').onclick=async()=>{try{await navigator.clipboard?.writeText(formatSetlistText(r));$('copyRecap').textContent='Copied ✓';setTimeout(()=>{if($('copyRecap'))$('copyRecap').textContent='Copy setlist'},1500)}catch{}};
@@ -569,8 +575,8 @@ async function recognize(blob,gen,sampleAt=Date.now()){
    form.append('sample',new Blob([ab],{type:'audio/wav'}),'sample.wav');
    let ar=await fetch('https://'+byok.acrHost+'/v1/identify',{method:'POST',body:form}),ad=await readJsonSafe(ar);
    if(!listening||gen!==generation)return;
-   if(!ar.ok||[3001,3002,3003,3014,3015].includes(ad?.status?.code)){stopListening();apiKeyModal('ACRCloud key error',ad?.status?.msg||'Check your ACRCloud Host, Access Key, and Secret.');return}
-   if(!ad||(ad.status?.code!==0&&ad.status?.code!==1001)){candidate='';hits=0;matchHint='unsure';if(page==='live')updateSyncUI();return}
+   if(ar.status===401||ar.status===403||[3001,3002,3003,3014,3015].includes(ad?.status?.code)){stopListening();apiKeyModal('ACRCloud key error',ad?.status?.msg||'Check your ACRCloud Host, Access Key, and Secret.');return}
+   if(!ar.ok||!ad||(ad.status?.code!==0&&ad.status?.code!==1001)){candidate='';hits=0;matchHint='unsure';if(page==='live')updateSyncUI();return}
    let cands=ad.metadata?.music||[];
    let entry=(artists.length&&cands.find(c=>matchesPreferredArtist((c?.result||c).artists?.map(a=>a.name).join(', ')||'')))||cands[0];
    let m=entry?.result||entry;
@@ -582,7 +588,8 @@ async function recognize(blob,gen,sampleAt=Date.now()){
    let fd=new FormData();fd.append('api_token',byok.auddToken);fd.append('file',blob instanceof Blob?blob:new Blob([blob],{type:'audio/wav'}),'clip.wav');
    let ar=await fetch('https://api.audd.io/',{method:'POST',body:fd}),ad=await readJsonSafe(ar);
    if(!listening||gen!==generation)return;
-   if(!ar.ok||!ad||ad.status==='error'){let msg=ad?.error?.error_message||'AudD token error';stopListening();apiKeyModal('Recognition API key failed',msg);return}
+   if(ar.status===401||ar.status===403||[900,901].includes(ad?.error?.error_code)){let msg=ad?.error?.error_message||'AudD token error';stopListening();apiKeyModal('Recognition API key failed',msg);return}
+   if(!ar.ok||!ad||ad.status==='error'){candidate='';hits=0;matchHint='unsure';if(page==='live')updateSyncUI();return}
    let res=ad.result;
    if(res&&res.title)acceptMatch({title:res.title,artist:res.artist||'',album:res.album||'',score:95},sampleAt);
    else{candidate='';hits=0;matchHint='unsure';if(page==='live')updateSyncUI()}
@@ -595,7 +602,8 @@ async function recognize(blob,gen,sampleAt=Date.now()){
    let gr=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key='+encodeURIComponent(byok.llmKey),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:prompt},{inline_data:{mime_type:'audio/wav',data:btoa(bin)}}]}]})});
    let gd=await readJsonSafe(gr);
    if(!listening||gen!==generation)return;
-   if(!gr.ok){stopListening();apiKeyModal('Recognition API key failed',gd?.error?.message||'Gemini key error');return}
+   if(gr.status===401||gr.status===403||(gr.status===400&&/key|auth|api/i.test(gd?.error?.message||''))){stopListening();apiKeyModal('Recognition API key failed',gd?.error?.message||'Gemini key error');return}
+   if(!gr.ok){candidate='';hits=0;matchHint='unsure';if(page==='live')updateSyncUI();return}
    let raw=gd?.candidates?.[0]?.content?.parts?.[0]?.text||'';
    let m=raw.match(/\{[\s\S]*\}/),parsed=null;try{parsed=m?JSON.parse(m[0]):null}catch{}
    if(parsed?.title)acceptMatch({title:parsed.title,artist:parsed.artist||'',album:parsed.album||'',score:88},sampleAt);
@@ -607,7 +615,7 @@ async function recognize(blob,gen,sampleAt=Date.now()){
   if(!listening||gen!==generation)return;
   if(!r.ok){
    let err=data?.error||'Recognition unavailable';
-   if(r.status===401||r.status===403||r.status===503||/token|key|authorization|subscription|trial|credential/i.test(err)){
+   if(r.status===401||r.status===403||/token|key|authorization|subscription|trial|credential/i.test(err)){
     stopListening();
     apiKeyModal('Recognition API key failed',err);
     return;
@@ -624,7 +632,7 @@ window.addEventListener('beforeunload',()=>{if(stream)stream.getTracks().forEach
 let initial=location.hash.slice(1);if(navItems.some(x=>x[0]===initial))page=initial;
 online();render();
 if('serviceWorker' in navigator&&!window.Capacitor?.isNativePlatform?.())navigator.serviceWorker.register('./sw.js').catch(()=>{});
-document.addEventListener?.('visibilitychange',()=>{if(!document.hidden&&(listening||playing))syncWakeLock()});
+document.addEventListener?.('visibilitychange',()=>{if(!document.hidden){if(listening||playing)syncWakeLock();advancePlayback();scheduleTick()}});
 document.addEventListener?.('keydown',e=>{
  if(page!=='live'||/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName||''))return;
  resetControlsIdle();
@@ -707,7 +715,7 @@ function artistsPage(){
  let importAudioPanel=importAudioOpen?'<div class="inline-panel"><label class="field">Song title<input id="refTitle" maxlength="150"></label><label class="field">Artist<input id="refArtist" maxlength="150"></label><label class="field">Audio file<input id="refFile" type="file" accept="audio/*"></label><label class="field">Timed lyrics you can use<textarea id="refLines" placeholder="[00:12] Your lyric line"></textarea></label><p class="status-note" id="importStatus">Choose a file between 5 seconds and 20 minutes.</p><div class="pack-actions"><button class="primary" id="importAudioSubmit">Import reference</button><button class="soft" id="cancelImportAudio">Cancel</button></div></div>':'';
  $('content').innerHTML=heading('Artist library','Keep songs and timed lyrics available on this device.','<div class="pack-actions"><button class="primary" id="addPack">'+icon('plus')+' Add song</button><button class="soft" id="exportPackBtn">Export pack</button><button class="soft" id="importPackBtn">Import pack</button><input id="packFile" type="file" accept=".json,application/json" hidden></div>')+
  addSongPanel+'<p class="inline-error" id="packErr" role="alert"></p>'+
- (packs.length?'<div class="list">'+packs.map((t,i)=>'<div class="list-item"><img src="'+esc(safeArtUrl(t.art))+'" alt=""><div class="grow"><h3>'+esc(t.title)+'</h3><p>'+esc(t.artist)+' · '+(lyrics[key(t)]?.length||0)+' lyric lines</p></div><button class="soft" data-openpack="'+i+'">Open</button><button class="soft" data-setlistpack="'+i+'">+ Setlist</button><button class="soft" data-deletepack="'+i+'">Remove</button></div>').join('')+'</div>':'<section class="glass empty"><div class="session-icon">'+icon('music')+'</div><h2>No songs saved</h2><p>Add a song and authorized timed lyrics to use them offline. Recognition of new audio still needs a connection.</p></section>')+
+ (packs.length?'<div class="list">'+packs.map((t,i)=>'<div class="list-item"><img src="'+esc(safeArtUrl(t.art))+'" alt=""><div class="grow"><h3>'+esc(t.title)+'</h3><p>'+esc(t.artist)+' · '+(lyrics[key(t)]?.length||0)+' lyric lines</p></div><div class="list-item-actions"><button class="soft" data-openpack="'+i+'">Open</button><button class="soft" data-setlistpack="'+i+'">+ Setlist</button><button class="soft" data-deletepack="'+i+'">Remove</button></div></div>').join('')+'</div>':'<section class="glass empty"><div class="session-icon">'+icon('music')+'</div><h2>No songs saved</h2><p>Add a song and authorized timed lyrics to use them offline. Recognition of new audio still needs a connection.</p></section>')+
  '<div class="spacer"></div><section class="glass form-panel"><div class="setlist-panel-head"><h2 class="section-title">Concert setlist</h2>'+(setlist.length?'<div class="setlist-nav"><button class="primary" id="playSetlist">'+icon('play')+' Open in Live Room</button><button class="soft" id="clearSetlist">Clear</button></div>':'')+'</div>'+(setlist.length?setlist.map((s,i)=>'<div class="artist-entry"><span>'+(i+1)+'. '+esc(s.title)+' · '+esc(s.artist)+'</span><div class="setlist-nav"><button class="soft sync-btn" data-moveup="'+i+'"'+(i===0?' disabled':'')+' aria-label="Move up">↑</button><button class="soft sync-btn" data-movedown="'+i+'"'+(i===setlist.length-1?' disabled':'')+' aria-label="Move down">↓</button><button class="soft" data-removeset="'+i+'">Remove</button></div></div>').join(''):'<p>Arrange expected concert songs from your saved songs or audio references for one-tap switching in Live Room.</p>')+'</section>'+
  '<div class="spacer"></div><section class="glass form-panel"><h2 class="section-title">Preferred artists</h2><p class="status-note">Saved artists are prioritized during song recognition to reduce wrong matches.</p>'+(artists.length?artists.map((a,i)=>'<div class="artist-entry"><span>'+esc(a)+'</span><div class="setlist-nav">'+(hasLlm()?'<button class="soft" data-predictartist="'+i+'">Predict setlist</button>':'')+'<button class="soft" data-removeartist="'+i+'">Remove</button></div></div>').join(''):'<p>Save artists you follow or tap a popular artist below.</p>')+'<form class="inline-form" id="addArtistForm"><input id="artistName" maxlength="100" placeholder="Type artist name for suggestions…"><button class="soft" type="submit">Add artist</button></form><div class="artist-chips" id="artistSuggestions"></div><div class="artist-chips" id="popularArtists">'+POPULAR_ARTISTS.filter(p=>!artists.some(a=>String(a).toLowerCase()===p.toLowerCase())).map(p=>'<button type="button" class="setlist-chip" data-popartist="'+esc(p)+'">+ '+esc(p)+'</button>').join('')+'</div></section>';
  $('content').insertAdjacentHTML('beforeend','<div class="spacer"></div><section class="glass form-panel"><h2 class="section-title">Audio references</h2><p>Import a song file you own for on-device recognition. Audio stays on this device during analysis. Only its fingerprints and details are saved.</p><button class="primary" id="importAudio">'+(importAudioOpen?'Hide importer':'Import audio reference')+'</button>'+importAudioPanel+localRefs.map((r,i)=>'<div class="artist-entry"><span>'+esc(r.title)+' · '+esc(r.artist)+'</span><div class="setlist-nav"><button class="soft" data-openref="'+i+'">Open</button><button class="soft" data-setlistref="'+i+'">+ Setlist</button><button class="soft" data-removeref="'+i+'">Remove</button></div></div>').join('')+'</section>');
@@ -813,12 +821,39 @@ function settingsPage(){
  '<label class="field">Recognition provider<select id="byokProvider"><option value="none"'+(byok.provider==='none'?' selected':'')+'>None (Local references only)</option><option value="audd"'+(byok.provider==='audd'?' selected':'')+'>AudD (1 API token)</option><option value="acr"'+(byok.provider==='acr'?' selected':'')+'>ACRCloud (Host + Key + Secret)</option></select></label>'+
  '<div id="auddFields" style="'+(byok.provider==='audd'?'':'display:none')+'"><label class="field">AudD API token<input id="byokAuddToken" type="password" autocomplete="off" placeholder="Paste AudD token" value="'+esc(byok.auddToken||'')+'"></label></div>'+
  '<div id="acrFields" style="'+(byok.provider==='acr'?'':'display:none')+'"><label class="field">ACRCloud Host<input id="byokAcrHost" placeholder="identify-us-west-2.acrcloud.com" value="'+esc(byok.acrHost||'')+'"></label><label class="field">ACRCloud Access Key<input id="byokAcrKey" autocomplete="off" value="'+esc(byok.acrKey||'')+'"></label><label class="field">ACRCloud Access Secret<input id="byokAcrSecret" type="password" autocomplete="off" value="'+esc(byok.acrSecret||'')+'"></label></div>'+
- '<label class="field">AI recap provider<select id="byokLlmProvider"><option value="none"'+(byok.llmProvider==='none'?' selected':'')+'>None</option><option value="OpenRouter"'+(byok.llmProvider==='OpenRouter'?' selected':'')+'>OpenRouter (free tier)</option><option value="Gemini"'+(byok.llmProvider==='Gemini'?' selected':'')+'>Gemini</option></select></label>'+
- '<label class="field">AI API key<input id="byokLlmKey" type="password" autocomplete="off" placeholder="Paste OpenRouter or Gemini key" value="'+esc(byok.llmKey||'')+'"></label>'+
+ '<label class="field">AI recap provider<select id="byokLlmProvider"><option value="none"'+(byok.llmProvider==='none'?' selected':'')+'>None</option><option value="OpenRouter"'+(byok.llmProvider==='OpenRouter'?' selected':'')+'>OpenRouter (free tier)</option><option value="Gemini"'+(byok.llmProvider==='Gemini'?' selected':'')+'>Gemini (also enables audio fallback)</option></select></label>'+
+ '<div id="llmKeyWrap" style="'+(byok.llmProvider==='none'?'display:none':'')+'"><label class="field">AI API key<input id="byokLlmKey" type="password" autocomplete="off" placeholder="Paste OpenRouter or Gemini key" value="'+esc(byok.llmKey||'')+'"></label></div>'+
  '<p class="inline-status" id="byokStatus"></p>'+
- '<div class="pack-actions"><button class="primary" id="saveByokBtn">Save API keys</button><button class="soft" id="clearByokBtn">Clear keys</button></div>'+
+ '<div class="pack-actions"><button class="primary" id="saveByokBtn">Save API keys</button><button class="soft" id="testByokBtn">Test key</button><button class="soft" id="clearByokBtn">Clear keys</button></div>'+
  '<div class="divider"></div><h2 class="section-title">Server &amp; preferences</h2><label class="field">Recognition server address<input id="apiBase" type="url" placeholder="https://your-server.example" value="'+esc(prefs.apiBase||'')+'"></label><div class="pack-actions"><button class="soft" id="saveServer">Save server address</button><span class="inline-status" id="serverStatus"></span></div><div class="divider"></div><label class="switchline">Auto-listen when I return<input type="checkbox" id="prefAuto" '+(prefs.auto?'checked':'')+'></label><label class="switchline">Allow cloud fallback on local miss<input type="checkbox" id="prefCloudFallback" '+(prefs.cloudFallback?'checked':'')+'></label><div class="divider"></div><h2 class="section-title">Privacy &amp; data</h2><p class="status-note">Local songs, lyrics, setlists, recaps, keys and fingerprints stay on this device. Optional online lookups send track names to iTunes (artwork) or LRCLIB (lyrics), and unmatched audio to your selected recognition provider only when enabled.</p><button class="soft" id="clearAllDataBtn">Delete all local data</button></section>';
  $('byokProvider').onchange=e=>{let v=e.target.value;$('auddFields').style.display=v==='audd'?'':'none';$('acrFields').style.display=v==='acr'?'':'none'};
+ $('byokLlmProvider').onchange=e=>{$('llmKeyWrap').style.display=e.target.value==='none'?'none':''};
+ $('testByokBtn').onclick=async()=>{
+  let st=$('byokStatus'),p=$('byokProvider').value,lp=$('byokLlmProvider').value,lk=$('byokLlmKey').value.trim();
+  st.textContent='Testing key…';
+  try{
+   if(p==='acr'){
+    let host=$('byokAcrHost').value.trim().replace(/^https?:\/\//i,'').replace(/\/.*$/,''),ak=$('byokAcrKey').value.trim(),as=$('byokAcrSecret').value.trim();
+    if(!host||!ak||!as){st.textContent='Enter ACRCloud Host, Access Key, and Secret first.';return}
+    let wav=encodeWav(new Float32Array(16000),16000),ab=await wav.arrayBuffer(),ts=String(Math.floor(Date.now()/1000)),enc=new TextEncoder();
+    let ck=await crypto.subtle.importKey('raw',enc.encode(as),{name:'HMAC',hash:'SHA-1'},false,['sign']);
+    let sig=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC',ck,enc.encode(['POST','/v1/identify',ak,'audio','1',ts].join('\n'))))));
+    let form=new FormData();
+    for(let [k,v] of Object.entries({access_key:ak,data_type:'audio',signature_version:'1',signature:sig,timestamp:ts,sample_bytes:String(ab.byteLength)}))form.append(k,v);
+    form.append('sample',new Blob([ab],{type:'audio/wav'}),'test.wav');
+    let r=await fetch('https://'+host+'/v1/identify',{method:'POST',body:form}),d=await readJsonSafe(r);
+    st.textContent=(r.ok&&(d?.status?.code===0||d?.status?.code===1001))?'ACRCloud connected ✓':'ACRCloud error: '+(d?.status?.msg||r.status);
+   }else if(p==='audd'){
+    let tok=$('byokAuddToken').value.trim();if(!tok){st.textContent='Enter an AudD token first.';return}
+    let fd=new FormData();fd.append('api_token',tok);fd.append('file',encodeWav(new Float32Array(16000),16000),'test.wav');
+    let r=await fetch('https://api.audd.io/',{method:'POST',body:fd}),d=await readJsonSafe(r);
+    st.textContent=(r.ok&&d&&d.status!=='error')?'AudD connected ✓':'AudD error: '+(d?.error?.error_message||r.status);
+   }else if(lp==='Gemini'&&lk){
+    let r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite?key='+encodeURIComponent(lk));
+    st.textContent=r.ok?'Gemini connected ✓':'Gemini error: HTTP '+r.status;
+   }else{st.textContent='Select a provider and enter a key to test.'}
+  }catch(e){st.textContent='Test failed: '+(e?.message||'Network error')}
+ };
  $('saveByokBtn').onclick=()=>{
   let host=$('byokAcrHost').value.trim().replace(/^https?:\/\//i,'').replace(/\/.*$/,'');
   if($('byokProvider').value==='acr'&&host&&!/^[a-z0-9.-]+$/i.test(host)){$('byokStatus').textContent='Enter a valid ACRCloud host without https://';return}

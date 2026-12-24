@@ -93,7 +93,7 @@ http.createServer(async(req,res)=>{
    }catch{return json(res,502,{error:'OpenRouter is unavailable right now.'})}
   }
   try{
-   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
+   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent',{
     method:'POST',headers:{'x-goog-api-key':gmKey,'content-type':'application/json'},
     body:JSON.stringify({systemInstruction:{parts:[{text:sysPrompt}]},contents:[{parts:[{text:userData}]}],generationConfig:{maxOutputTokens:512}}),
     signal:AbortSignal.timeout(30000)
@@ -112,7 +112,7 @@ http.createServer(async(req,res)=>{
   const artist=cleanText(data?.artist,120);
   if(!artist)return json(res,400,{error:'Artist name is required.'},req);
   try{
-   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
+   const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent',{
     method:'POST',headers:{'x-goog-api-key':gmKey,'content-type':'application/json'},
     body:JSON.stringify({contents:[{parts:[{text:'Return a JSON array of 10 popular live concert song titles by '+artist+'. Only output a JSON array of strings.'}]}],generationConfig:{responseMimeType:'application/json',maxOutputTokens:300}}),
     signal:AbortSignal.timeout(20000)
@@ -155,7 +155,7 @@ http.createServer(async(req,res)=>{
    try{
     const prefHint=cleanText(req.headers['x-preferred-artists'],300);
     const prompt='Identify the song in this short audio clip'+(prefHint?' (preferred artists: '+prefHint+')':'')+'. Return JSON {"title":string|null,"artist":string|null,"album":string|null,"confidence":number} with confidence 0-100. If unsure or silent, set title to null.';
-    const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{
+    const response=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent',{
      method:'POST',headers:{'x-goog-api-key':gmKey,'content-type':'application/json'},
      body:JSON.stringify({contents:[{parts:[{text:prompt},{inlineData:{mimeType:'audio/wav',data:audio.toString('base64')}}]}],generationConfig:{responseMimeType:'application/json',maxOutputTokens:200}}),
      signal:AbortSignal.timeout(20000)
